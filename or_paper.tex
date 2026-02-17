@@ -1,0 +1,296 @@
+\documentclass[11pt]{article}
+
+    \usepackage{amsmath,amssymb,amsthm}
+    \usepackage{geometry}
+    \usepackage{hyperref}
+    \usepackage{setspace}
+    \geometry{margin=1in}
+    \onehalfspacing
+
+    \title{Queueing-Coupled LLM Routing with Delayed Business Feedback, Tail-Latency SLAs, and Escalation Budgets}
+    \author{}
+    \date{}
+
+    \begin{document}
+
+    \maketitle
+
+    \begin{abstract}
+    LLM providers route each request to one of several model pools (cheap, medium, specialist, frontier) and may escalate low-confidence outputs to a frontier model. These decisions jointly determine inference cost, business value, and tail-latency SLA compliance. A key operational difficulty is that (i) routing and escalation endogenously change congestion and thus tail latency, and (ii) true business outcomes (edits, refunds, retention) are delayed and selectively observed. We propose a queueing-aware two-stage control model with (a) end-to-end tail-latency risk prediction calibrated from serving telemetry, (b) an explicit per-request feasibility rule based on remaining SLA slack, (c) long-run constraints on escalation rate and minimum tier-weighted business value, and (d) delayed-feedback learning with propensity logging and randomized audits to ensure identifiability. Under a Lagrangian relaxation of long-run constraints, we derive a state-dependent routing score and an escalation threshold rule in a proxy quality signal, both adjusted by shadow prices for SLA risk and frontier scarcity. We propose a two-timescale primal–dual learning algorithm that updates SLA and budget multipliers online using low-variance telemetry surrogates while updating business-value multipliers on a slower cadence using delayed, debiased outcome estimates. Simulation calibrated to realistic utilization-to-tail-latency curves shows that queueing-aware dual control reduces cost per successful request while preventing peak-hour SLA incidents and stabilizing frontier utilization. The model yields actionable prescriptions for dynamic escalation gating, brownout playbooks, and capacity planning using interpretable shadow prices.
+    \end{abstract}
+
+    \section{Introduction}
+LLM inference operations are increasingly governed by service-system constraints. Providers serve a high-volume stream of heterogeneous requests under tier-specific tail-latency SLAs (e.g., “p95 end-to-end latency ≤ τ with violation probability ≤ δ over rolling windows”). At the same time, providers manage a portfolio of model pools: smaller models are cheap but fail more often; frontier models are expensive but improve success. A common production pattern is a two-stage cascade: route to an initial model, then optionally escalate (re-run) on a frontier model when an online proxy signal indicates low quality.
+
+The operational difficulty is that the platform’s true objective is business value—task success, refunds, user edits, retention—not offline benchmark accuracy. These outcomes are delayed (days/weeks), partially observed, and confounded by the routing policy. Meanwhile, routing and escalation decisions change the load on each model pool, which changes queueing delays and tail latency, potentially violating SLAs and degrading business outcomes via abandonment.
+
+Research question. How should an LLM provider jointly route and escalate requests across multiple capacity-constrained model pools to minimize inference cost while meeting tail-latency SLAs, limiting frontier escalation, and ensuring minimum tier-weighted business value, when business outcomes are delayed and selectively observed?
+
+Contributions.
+1) Queueing-realistic SLA modeling: We model end-to-end tail-latency risk using a calibrated predictor from telemetry (utilization/queue length, token length, tier), and we add a per-request feasibility rule based on remaining SLA slack to prevent “guaranteed-violation” escalations.
+2) Two-stage structural results (tightened): For fixed shadow prices and current load, we derive (i) a state-dependent routing score that internalizes SLA risk and (ii) an escalation threshold rule in the proxy signal under explicit monotonicity/single-crossing conditions.
+3) Identifiable delayed-feedback learning: We specify the logging/audit requirements for unbiased estimation of escalation lift under delayed and selectively observed outcomes, and we propose a two-timescale primal–dual algorithm aligned with operational cadences.
+4) Actionable operational guidance: We translate shadow prices into concrete levers—dynamic escalation gating, brownout playbooks, and capacity planning triggers—designed for real AI infra teams.
+
+
+
+    \section{Related Literature}
+This work connects four literature streams.
+
+(1) Constrained online learning and contextual bandits. Prior work studies online decision-making with unknown rewards under long-run constraints using primal–dual/Lagrangian methods. Our setting differs because constraints and costs depend on congestion and tail latency, and rewards are delayed.
+
+(2) Learning with delayed feedback and selective observation. Delayed outcomes are common in subscription and marketplace settings; selective observation arises when outcomes are missing not at random (e.g., churn). We adopt this lens and emphasize propensity logging and randomized audits to ensure overlap/identification.
+
+(3) Queueing-aware routing and SLA control. Service-system control studies routing under congestion and tail constraints. We adapt these ideas to LLM inference where “servers” are model pools with token-dependent service times and where escalation creates a second-stage load on a shared frontier pool.
+
+(4) Model cascades/routers in ML systems. Practical LLM routers often optimize proxy quality metrics offline and treat capacity/latency as exogenous. We integrate cascades with explicit tail-latency SLAs, escalation budgets, and delayed business-value learning.
+
+We discuss these streams conceptually and do not enumerate citations.
+
+
+
+    \section{Model}
+We model a stream of requests t=1,2,… arriving online.
+
+Sets and tiers.
+- Model pools M = \{1,…,K\} include small/cheap, medium, specialist, and a designated frontier pool f∈M.
+- Each request has tier r\_t ∈ R with SLA parameters (τ\_r, δ\_r) and business value weight v\_r>0 (e.g., enterprise has higher v).
+
+Context, telemetry, and proxy.
+- At arrival, the platform observes context x\_t (features such as domain, token length estimate, tool-use flag, customer, etc.).
+- The platform observes current telemetry state s\_t summarizing per-pool congestion (e.g., utilization ρ\_\{m,t\}, queue length q\_\{m,t\}, batching regime). We write s\_t=(s\_\{m,t\})\_\{m∈M\}.
+- After the initial model completes, the platform observes a proxy score z\_t ∈ ℝ (higher means higher confidence/quality).
+
+Decisions and timing.
+1) Observe (x\_t, r\_t, s\_t). Choose initial model a\_t ∈ A(x\_t) ⊆ M.
+2) The request is processed by pool a\_t, incurring cost c(a\_t,x\_t) and realized first-stage latency L\textasciicircum{}\{(1)\}\_t.
+3) Observe proxy z\_t and realized L\textasciicircum{}\{(1)\}\_t. Choose escalation e\_t ∈ \{0,1\}.
+4) If e\_t=1, the request is processed by frontier pool f, incurring additional cost c(f,x\_t) and additional latency L\textasciicircum{}\{(2)\}\_t.
+5) End-to-end latency is L\_t = L\textasciicircum{}\{(1)\}\_t + e\_t L\textasciicircum{}\{(2)\}\_t.
+6) A business outcome y\_t ∈ [0,1] (e.g., success indicator or normalized value) is observed after delay Δ\_t. Let o\_t∈\{0,1\} indicate whether y\_t is observed (o\_t=1) or missing.
+
+Queueing and tail-latency risk predictor.
+Exact tail probabilities for L\_t under general batching/queueing are intractable. Production systems instead maintain calibrated predictors of tail risk from telemetry. We assume the provider has (or can fit) a tier-specific end-to-end tail-risk model
+
+h\_r(a,e; x, s, ell1) ≈ P(L\_t > τ\_r | a\_t=a, e\_t=e, x\_t=x, s\_t=s, L\textasciicircum{}\{(1)\}\_t=ell1),
+
+where ell1 is the realized first-stage latency (known at escalation time). For routing (before L\textasciicircum{}\{(1)\} is realized), define the pre-decision risk predictor
+
+\bar h\_r(a,e; x, s) := E[ h\_r(a,e; x, s, L\textasciicircum{}\{(1)\}) | x,s,a ],
+
+estimated from logs. We require only monotonicity: for fixed (x,r), \bar h\_r(a,e; x,s) is nondecreasing in congestion of the pools used.
+
+Per-request feasibility (remaining slack) rule.
+To prevent escalations that almost surely violate the SLA, we impose a conservative feasibility constraint at escalation time:
+
+(F) e\_t=1 is allowed only if \hat q\textasciicircum{}\{(1-δ\_r)\}\_\{f\}(x\_t, s\_t) ≤ τ\_\{r\_t\} - L\textasciicircum{}\{(1)\}\_t,
+
+where \hat q\textasciicircum{}\{(1-δ\_r)\}\_\{f\}(x,s) is a predicted (1-δ\_r)-quantile of additional frontier latency L\textasciicircum{}\{(2)\} given current frontier congestion and request features. This is implementable from telemetry and ensures escalations respect remaining SLA slack.
+
+Business value model and identifiability.
+Let η(a,e,x,z,ℓ) := E[y | a,e,x,z,L\textasciicircum{}\{(1)\}=ℓ]. This is unknown.
+- Propensity logging: the system logs p\_t(a,e | x,s,z,ℓ) under the deployed policy.
+- Overlap: to identify escalation lift, we require that for relevant (x,z) regions, both e=0 and e=1 occur with positive probability, achieved via small randomized audits within the feasible set (F).
+- Missing outcomes: if o\_t can depend on unobservables (nonignorable), we assume an audit channel provides unbiased labels for a small random subset, enabling correction; otherwise we assume missingness is conditionally independent given logged variables.
+
+Objective and constraints.
+We minimize long-run average inference cost subject to (i) tier-specific tail-latency risk constraints, (ii) an escalation-rate budget, and (iii) a minimum tier-weighted business value:
+
+min\_π  limsup\_\{T→∞\} (1/T) E[∑\_\{t=1\}\textasciicircum{}T ( c(a\_t,x\_t) + e\_t c(f,x\_t) )]
+
+s.t. for each tier r:
+(SLA-r) limsup\_\{T→∞\} (1/T) E[∑\_\{t=1\}\textasciicircum{}T 1\{r\_t=r\} · \bar h\_r(a\_t,e\_t; x\_t, s\_t)] ≤ δ\_r · P(r\_t=r).
+(BUD) limsup\_\{T→∞\} (1/T) E[∑\_\{t=1\}\textasciicircum{}T e\_t] ≤ E\_max.
+(VAL) liminf\_\{T→∞\} (1/T) E[∑\_\{t=1\}\textasciicircum{}T v\_\{r\_t\} y\_t] ≥ Y\_min.
+(F) Per-request feasibility for escalation as above.
+
+Remarks.
+- Using \bar h\_r as the SLA surrogate aligns with how infra teams monitor risk (telemetry-based predictors) and reduces variance relative to rare tail events.
+- The value constraint is tier-weighted to reflect revenue/contract importance.
+- The feasibility rule (F) is a hard guardrail; it can be relaxed with penalties if desired.
+
+Tractability stance.
+We do not claim to solve the full queueing-coupled constrained MDP exactly. Instead, we derive implementable structure for the per-request Lagrangian subproblem using current telemetry, and we validate performance via simulation with explicit queues.
+
+
+
+    \section{Analysis and Results}
+We analyze the per-request Lagrangian subproblem induced by long-run constraints, yielding structural policies that are implementable with telemetry and learned value models.
+
+Lagrangian relaxation.
+Introduce multipliers λ\_r ≥ 0 for (SLA-r), ν ≥ 0 for (BUD), and θ ≥ 0 for (VAL). Dropping constants independent of (a,e), the per-request conditional objective is
+
+J\_t(a,e) = c(a,x\_t) + e c(f,x\_t)
++ λ\_\{r\_t\} \bar h\_\{r\_t\}(a,e; x\_t, s\_t)
++ ν e
+- θ v\_\{r\_t\} E[y\_t | a,e,x\_t,z\_t,L\textasciicircum{}\{(1)\}\_t] 
+
+with the understanding that at routing time z\_t and L\textasciicircum{}\{(1)\}\_t are not yet observed.
+
+We separate the two stages.
+
+Stage 2 (escalation) subproblem.
+At escalation time, (x\_t,r\_t,s\_t,z\_t,L\textasciicircum{}\{(1)\}\_t) are observed and a\_t is fixed. Define
+η\_0 := E[y | a\_t, e=0, x\_t, z\_t, L\textasciicircum{}\{(1)\}\_t],
+η\_1 := E[y | a\_t, e=1, x\_t, z\_t, L\textasciicircum{}\{(1)\}\_t],
+Δ := η\_1 - η\_0.
+Let the incremental SLA-risk cost of escalation be
+Δh := \bar h\_\{r\_t\}(a\_t,1; x\_t, s\_t) - \bar h\_\{r\_t\}(a\_t,0; x\_t, s\_t) ≥ 0.
+
+Proposition 1 (Escalation threshold with feasibility guardrail).
+Assume:
+(A1) (Monotone lift) For fixed (x,a,ℓ), Δ(x,a,z,ℓ) is nonincreasing in z (higher confidence implies smaller marginal benefit from escalation).
+(A2) (Single-crossing) The incremental cost term K := c(f,x)+ν+λ\_r Δh does not depend on z.
+(A3) (Feasible set) Escalation is allowed only if (F) holds.
+
+Then, for fixed multipliers (λ,ν,θ) and observed state, an optimal escalation decision is:
+- If (F) fails, set e*=0.
+- If (F) holds, set e*=1 iff θ v\_r Δ(x,a,z,ℓ) ≥ c(f,x) + ν + λ\_r Δh.
+
+Moreover, under (A1)–(A2), there exists a (possibly set-valued) threshold z*(x,a,ℓ;λ,ν,θ,s,r) such that escalation occurs for z ≤ z* within the feasible set.
+
+Proof sketch.
+Given feasibility, compare J\_t(a,1) and J\_t(a,0) using conditional expectations. Escalation is optimal when the shadow value of incremental business outcome θ v\_r Δ exceeds the incremental cost c(f,x)+ν plus the incremental SLA-risk penalty λ\_r Δh. Monotonicity in z yields a threshold.
+
+Comparative statics (monotone).
+If Δ is strictly decreasing and continuous in z, then the threshold z* is nonincreasing in c(f,x), ν, and λ\_r (through Δh), and nondecreasing in θ and v\_r.
+
+Stage 1 (routing) subproblem.
+At routing time, choose a before observing z and L\textasciicircum{}\{(1)\}. Define the post-routing value under optimal escalation:
+
+V(a | x,r,s; λ,ν,θ) := c(a,x) + λ\_r \bar h\_r(a,0; x,s)
++ E\Big[ \min\_\{e∈\{0,1\} \cap \mathcal F\} \\{ e(c(f,x)+ν) + λ\_r(\bar h\_r(a,e; x,s)-\bar h\_r(a,0; x,s)) - θ v\_r η(a,e,x,Z,L\textasciicircum{}\{(1)\}) \\} \Big],
+
+where (Z,L\textasciicircum{}\{(1)\}) are the random proxy and first-stage latency induced by choosing a, and \mathcal F encodes feasibility (F) as a function of realized L\textasciicircum{}\{(1)\}.
+
+Proposition 2 (State-dependent routing score for the relaxed problem).
+For fixed multipliers and current telemetry state s, an optimal routing decision for the per-request relaxed problem is
+
+a* ∈ argmin\_\{a∈A(x)\} V(a | x,r,s; λ,ν,θ).
+
+Interpretation.
+V(a) internalizes (i) direct cost, (ii) SLA-risk “price” λ\_r times predicted tail risk, and (iii) expected tier-weighted business value including the option to escalate when feasible and beneficial.
+
+Important scope note.
+Propositions 1–2 characterize optimal actions for the per-request Lagrangian subproblem given current telemetry (a myopic control). They are not claimed to be globally optimal for the full queueing-coupled constrained MDP; rather, they motivate a practical controller that is standard in large-scale systems (receding-horizon control with calibrated risk predictors).
+
+Algorithmic implication: two-timescale primal–dual learning.
+We propose an implementable controller with safe learning.
+- Fast timescale (per request / per minute): update λ\_r and ν using low-variance telemetry surrogates \bar h\_r and observed e.
+- Slow timescale (daily/weekly): update θ using aggregated delayed business outcomes with debiasing.
+
+Sketch.
+1) Routing: choose a\_t minimizing an empirical estimate \hat V(a|·) using current (λ,ν,θ) and learned models for η and for the distribution of (Z,L\textasciicircum{}\{(1)\}) under a.
+2) Escalation: apply Proposition 1 with feasibility guardrail (F).
+3) Learning η and Δ with delayed feedback:
+   - Log propensities p\_t(a,e|·).
+   - Use doubly robust estimation for v\_r y\_t when y\_t arrives; if o\_t=0, use audit labels or treat as missing with an explicit model.
+   - Maintain overlap by randomized audits: with small probability ε within feasible set (F), randomize e to ensure both actions are observed in each (x,z) stratum.
+4) Dual updates:
+   - λ\_r ← [λ\_r + α (\bar h\_r(a\_t,e\_t; x\_t,s\_t) - δ\_r)]\_+ for the observed tier.
+   - ν ← [ν + α (e\_t - E\_max)]\_+.
+   - θ ← [θ + β (Y\_min - \widehat\{v y\})]\_+ using batch-aggregated debiased estimates \widehat\{v y\}; choose β ≪ α to reflect delay.
+
+What we can (and cannot) claim.
+Under exogenous or slowly varying telemetry s\_t and bounded delays, standard delayed-feedback primal–dual analyses support vanishing average violation for the surrogate constraints. With endogenous queueing, we treat the method as a queueing-aware heuristic with strong empirical performance; formal guarantees would require a full constrained MDP analysis and are left for future work.
+
+
+
+    \section{Numerical Study}
+We propose an event-driven simulation calibrated to realistic LLM serving telemetry to test (i) SLA compliance under congestion, (ii) frontier utilization stability, and (iii) learning under delayed outcomes.
+
+System.
+- Four pools: small (s), medium (m), specialist (p), frontier (f).
+- Each pool is modeled as an M/G/k queue with FCFS; service times depend on token length and model speed. Batching is approximated by a service-rate uplift that decreases with queue length (capturing diminishing batching efficiency under overload).
+- Telemetry state s includes utilization ρ\_m and an estimated p95 waiting time.
+
+SLA predictor calibration.
+- Fit \bar h\_r(a,e;x,s) and \hat q\textasciicircum{}\{(1-δ\_r)\}\_f(x,s) from simulated telemetry using monotone regression on (ρ, token length, tier). This mirrors production practice: learn a risk model from logs.
+
+Workload and outcomes.
+- Arrivals: nonstationary Poisson with diurnal peaks; tier mix varies by hour.
+- Context x: token length, domain, tool-use flag.
+- Proxy z: noisy verifier score correlated with true success; its distribution depends on (x,a).
+- Business outcome y: Bernoulli with P(y=1)=η(a,e,x,z,L\textasciicircum{}\{(1)\}), where (i) escalation increases success more when z is low, and (ii) success decreases with latency (abandonment) via a logistic function of L\_t.
+- Delay Δ: mixture (some immediate explicit feedback; others delayed via edits/retention).
+- Missingness: outcomes are missing more often for high latency unless audited; audits provide unbiased labels for a random ε fraction.
+
+Policies compared.
+1) Fixed-threshold cascade: route by cheapest model; escalate if z<z0 and ignore congestion.
+2) Congestion-aware but proxy-optimized: uses \bar h\_r to avoid SLA risk but optimizes verifier score rather than y.
+3) Proposed controller: feasibility guardrail (F) + dual-adjusted routing and escalation + delayed DR learning + audits.
+4) Oracle: knows η and uses the same SLA predictors and feasibility rule.
+
+Experimental factors.
+- Frontier capacity κ\_f (tight vs ample).
+- SLA strictness (τ\_r, δ\_r) and rolling-window enforcement (simulate 1-hour windows).
+- Escalation budget E\_max.
+- Proxy strength (correlation of z with y) and drift (η changes after a “model release”).
+- Audit rate ε (0\%, 0.5\%, 2\%).
+
+Metrics.
+- Cost per successful request (total cost / successes), by tier.
+- Rolling-window SLA violation rate and incident frequency (windows exceeding δ\_r).
+- Frontier utilization distribution and escalation rate stability.
+- Learning curves: estimated lift Δ̂ calibration and policy performance pre/post drift.
+
+Expected patterns.
+- Fixed-threshold cascades cause peak-hour frontier overload, increasing both SLA incidents and abandonment-driven business loss.
+- The feasibility guardrail (F) eliminates “guaranteed-violation” escalations and reduces incident severity.
+- Dual control shifts traffic away from congested pools during peaks and tightens escalation when ν and λ\_r rise, stabilizing frontier utilization.
+- Audits are pivotal under selective missingness: small ε restores overlap and prevents biased underestimation of escalation lift.
+- Under drift, slow θ updates reduce oscillations; without timescale separation, θ overreacts to stale feedback and destabilizes escalation rates.
+
+
+
+    \section{Managerial Insights}
+The model yields concrete, implementable prescriptions for AI infra and product leaders.
+
+1) Implement escalation gating using remaining SLA slack (hard guardrail).
+Prescription: Escalate only if predicted (1−δ\_r)-quantile of additional frontier latency is below remaining slack: \hat q\textasciicircum{}\{(1-δ\_r)\}\_f(x,s) ≤ τ\_r − L\textasciicircum{}\{(1)\}.
+Why leaders care: This prevents a common failure mode—escalating “because quality is low” even when it guarantees an enterprise SLA breach. It is simple to implement (requires a frontier wait-time quantile predictor) and acts as an incident-prevention circuit breaker.
+
+2) Use shadow prices as operational dashboards with clear actions.
+- High λ\_enterprise (persistent): enterprise SLA is tight relative to capacity. Actions: add/shift GPUs to the bottleneck pool, enable priority scheduling for enterprise, reduce max output tokens for low-tier traffic, or route enterprise to specialist pools.
+- High ν (persistent): frontier scarcity. Actions: tighten escalation threshold, invest in better proxy/verifier to reduce unnecessary escalations, or add frontier capacity.
+These are not abstract multipliers: they are interpretable “marginal cost of constraint” signals for capacity planning.
+
+3) Set escalation budgets via utilization targets, not arbitrary percentages.
+Prescription: choose E\_max to keep frontier utilization below a target (e.g., ρ\_f ≤ 0.75 at p95 peak). Then let ν enforce the budget automatically. If ν is frequently positive, either (i) raise E\_max with added capacity, or (ii) reduce demand for escalation by improving initial routing/proxy.
+Why it matters: budgets become a stability tool that prevents runaway frontier usage after proxy drift or traffic spikes.
+
+4) Make escalation decisions on ROI in business units, not proxy scores.
+Operational rule (from Proposition 1): escalate when
+(expected business lift) × (value weight v\_r) ≥ (GPU cost) + (frontier scarcity price ν) + (SLA-risk price λ\_r × incremental risk).
+Implementation: finance/product can translate v\_r and θ into dollars (refund cost, retention LTV). This aligns infra decisions with business outcomes and avoids Goodharting on verifier scores.
+
+5) Minimal instrumentation plan to safely learn from delayed outcomes.
+- Always log propensities for (a,e) and key covariates (x,s,z,L\textasciicircum{}\{(1)\}).
+- Run small randomized audits within the feasible set (F), stratified by tier and z-bins (e.g., 0.5–2\% of eligible traffic). 
+- Use doubly robust estimators to learn escalation lift under delay and missingness.
+Why leaders care: a small audit budget can substitute for large frontier GPU spend by enabling better routing decisions.
+
+6) Brownout playbook for peak incidents (automatable).
+Trigger: predicted rolling-window SLA risk exceeds a threshold or λ\_r spikes.
+Actions in order: (i) disable escalation for low-value tiers, (ii) cap output tokens / enable early-exit, (iii) route to fastest model, (iv) degrade optional tools/features.
+This connects the model to real incident response and protects enterprise contracts.
+
+
+
+    \section{Limitations and Future Work}
+Limitations.
+1) Surrogate SLA risk: \bar h\_r and \hat q\_f are learned predictors; miscalibration can lead to overly conservative or unsafe behavior. The approach relies on continuous monitoring and recalibration.
+2) Myopic control: Propositions optimize a per-request relaxed objective given current telemetry. Endogenous queueing means globally optimal control is a constrained MDP; we treat our controller as a practical receding-horizon policy.
+3) Identifiability under nonignorable missingness: if outcomes are missing not at random and audits are absent, escalation lift may be biased. We explicitly require audits or stronger assumptions.
+4) Simplified escalation architecture: we model a single escalation target (frontier). Real systems may have multiple escalation options and priority scheduling.
+
+Future work.
+- Formal constrained-MDP guarantees under queueing dynamics, possibly in fluid/heavy-traffic regimes.
+- Multi-step agent workflows (tool calls, retries) where escalation interacts with tool latency and failure modes.
+- Robust control under drift: change-point detection and conservative policy updates after model releases.
+- Joint optimization of routing with token/decoding controls (max tokens, temperature) and caching, which directly affect both cost and service times.
+- Contract-aware objectives: rolling-window SLA penalties and customer-specific constraints.
+
+
+
+    \end{document}

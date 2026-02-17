@@ -1,0 +1,722 @@
+{
+  "cands": {
+    "candidates": [
+      {
+        "title": "SLA-aware token/sec rate limiting with streaming and long-context externalities",
+        "real_world_motivation": "LLM APIs throttle today using coarse request-per-minute or token-per-minute limits, but a single streaming request can occupy GPU decode capacity for a long time and long-context prefill can spike memory/latency for everyone. Providers need rate limits that (i) protect p95/p99 latency SLAs, (ii) are perceived as fair across tenants, and (iii) map to actual GPU bottlenecks (prefill vs decode, KV-cache).",
+        "decision_variables": [
+          "Per-tenant token/sec and concurrency caps (possibly state-dependent)",
+          "Admission control thresholds by request class (interactive vs batch)",
+          "Dynamic throttling policy during congestion (who to shed/slow)",
+          "SLA credit/penalty triggers tied to TTFT/TPOT metrics"
+        ],
+        "uncertainty_sources": [
+          "Burst arrivals by tenant and correlated spikes (news/events)",
+          "Random output length and tool-call cascades",
+          "Service times split into prefill/decode with variance by model/hardware",
+          "Client retry behavior and feedback loops during throttling"
+        ],
+        "natural_orms_formulation": "Constrained MDP or stochastic control on a multi-class queueing system with two-stage service (prefill then token-by-token decode) and state variables capturing queue lengths, active streams, and KV-cache pressure. Objective: maximize weighted throughput/revenue minus SLA penalties subject to fairness constraints (e.g., max-min or proportional fairness).",
+        "why_existing_formulations_insufficient": "Classic rate limiting/queueing control assumes jobs have a single service time and don’t hold state. LLM streaming creates continuous resource consumption; long-context requests create memory pressure that changes service rates for others; retries create endogenous arrivals. Fairness must be defined over token-throughput and latency, not request counts.",
+        "likely_best_methodologies": [
+          "Queueing theory (multi-class, heavy-traffic approximations)",
+          "Dynamic programming / constrained MDPs",
+          "Robust optimization (burst protection)",
+          "Simulation optimization (policy tuning under realistic traffic)"
+        ]
+      },
+      {
+        "title": "Multi-tenant batching window optimization under heterogeneous sequence lengths and SLAs",
+        "real_world_motivation": "Batching is essential for GPU efficiency, but batching across tenants couples their latency. Providers must choose batching windows and batch composition rules that maximize tokens/sec while meeting per-tenant TTFT/TPOT targets and avoiding noisy-neighbor effects from long-context or long-generation traffic.",
+        "decision_variables": [
+          "Batching window size (time-based) and max batch token budget",
+          "Batch composition policy (which requests can co-batch)",
+          "Per-tenant priority weights / virtual queues",
+          "Segmentation rules (separate pools for long-context, streaming, premium tiers)"
+        ],
+        "uncertainty_sources": [
+          "Arrival processes by tenant and request type",
+          "Distribution of input lengths and output lengths",
+          "Kernel-level throughput variability by GPU type and current memory pressure",
+          "Session continuation probability affecting cache reuse"
+        ],
+        "natural_orms_formulation": "Stochastic optimization or MDP over a queueing system with controllable batching. Constraints enforce per-class latency percentiles; objective maximizes utilization or profit. Can be approximated via fluid/heavy-traffic models and solved with policy gradients / simulation-based optimization.",
+        "why_existing_formulations_insufficient": "Traditional batching models (manufacturing/compute) don’t capture prefill-vs-decode asymmetry, KV-cache constraints, and streaming TTFT/TPOT metrics. Batch ‘size’ is multi-dimensional (tokens, sequences, memory) and depends on dynamic attention/KV-cache footprint.",
+        "likely_best_methodologies": [
+          "Queueing theory (batch service, priority queues)",
+          "Simulation optimization",
+          "Robust optimization (tail latency protection)",
+          "Online learning (adaptive batching under drift)"
+        ]
+      },
+      {
+        "title": "Cost-reflective ‘compute token’ pricing with endogenous marginal cost from batching and caching",
+        "real_world_motivation": "Token pricing is simple but often misaligned with true marginal cost: the same token can cost very different GPU time depending on context length, batching, cache hits, and decoding strategy. Mispricing causes cross-subsidies, gaming (prompt stuffing), and margin surprises.",
+        "decision_variables": [
+          "Pricing metric design (input/output tokens vs normalized compute tokens)",
+          "Tariff parameters by model/context tier (piecewise linear, two-part tariffs)",
+          "Discounts/commitments and overage rules",
+          "Anti-gaming rules (verbosity penalties, max context surcharges)"
+        ],
+        "uncertainty_sources": [
+          "Customer demand response to price/packaging",
+          "Realized cost per request given co-batching and cache hit rates",
+          "Mix of workloads (short chat vs long-doc analysis)",
+          "Competitive responses (price matching, feature bundling)"
+        ],
+        "natural_orms_formulation": "Mechanism design / contract design with a cost function that depends on system state (congestion, batchability, cacheability). Alternatively, bilevel optimization: provider sets tariff; users choose usage; system dispatch determines realized cost. Objective: maximize profit subject to participation and predictability constraints (bill volatility bounds).",
+        "why_existing_formulations_insufficient": "Classic usage-based pricing assumes separable, exogenous marginal costs. Here, marginal cost is endogenous to other users via batching and to user behavior via context length and verbosity. Also, ‘quality’ and latency are jointly produced with cost, complicating incentive compatibility.",
+        "likely_best_methodologies": [
+          "Mechanism design / contract theory",
+          "Game theory (user response, congestion externalities)",
+          "Stochastic optimization (profit under uncertain mix)",
+          "Robust optimization (protect margins under worst-case batching)"
+        ]
+      },
+      {
+        "title": "Portfolio model routing with delayed, noisy quality signals and escalation options",
+        "real_world_motivation": "Providers operate multiple models (frontier, distilled, specialized) and want to route each request to minimize cost while maintaining quality. Quality is hard to observe immediately; signals arrive later (user edits, thumbs-down, churn). Escalation (retry on stronger model) adds a second chance but consumes extra tokens and capacity.",
+        "decision_variables": [
+          "Routing policy mapping request features to model choice",
+          "Escalation thresholds (when to re-run on stronger model)",
+          "Per-model capacity reservation for premium tiers",
+          "Exploration rate for learning new routing rules"
+        ],
+        "uncertainty_sources": [
+          "Unobserved task difficulty and user tolerance",
+          "Stochastic output length and tool-call chains by model",
+          "Delayed feedback and selection bias (only some users rate)",
+          "Capacity fluctuations and congestion affecting latency"
+        ],
+        "natural_orms_formulation": "Contextual bandit / reinforcement learning with constraints (cost, latency) and delayed rewards; can be framed as a constrained POMDP with escalation as an option. Objective: minimize expected cost subject to quality/SLA constraints, or maximize long-run value with regret bounds.",
+        "why_existing_formulations_insufficient": "Standard bandits assume immediate rewards and independent arms. LLM routing has delayed, censored feedback; actions affect future costs (longer answers) and system congestion; escalation creates a multi-step decision with correlated outcomes across models.",
+        "likely_best_methodologies": [
+          "Online learning / contextual bandits (with delayed feedback)",
+          "Constrained MDPs / approximate DP",
+          "Queueing-aware control (coupling with capacity)",
+          "Simulation optimization (offline policy evaluation)"
+        ]
+      },
+      {
+        "title": "KV-cache lifecycle optimization: retain, evict, migrate under privacy and multi-tenant constraints",
+        "real_world_motivation": "KV-cache reuse across turns can drastically reduce prefill cost and latency, but cache memory is scarce and shared. Providers must decide what to keep, for how long, and where (GPU/CPU/NVMe), while ensuring tenant isolation and predictable performance.",
+        "decision_variables": [
+          "Cache admission policy (which sessions/turns to cache)",
+          "TTL and eviction policy (LRU variants with value estimates)",
+          "Migration decisions across memory tiers or GPUs",
+          "Per-tenant cache quotas / reservations"
+        ],
+        "uncertainty_sources": [
+          "Probability a session continues and returns soon",
+          "Future context length growth and memory footprint",
+          "Workload mix changes causing memory pressure",
+          "Hardware variability and failures"
+        ],
+        "natural_orms_formulation": "Stochastic dynamic program akin to inventory/knapsack with per-item (session) value and size evolving over time; constraints include memory capacity and isolation. Objective: minimize expected compute cost + latency penalties. Can use index policies (Whittle-like) or approximate DP.",
+        "why_existing_formulations_insufficient": "Classic caching assumes independent objects with fixed sizes and values. KV-cache value depends on future token generation and model version; size grows with conversation; eviction affects both latency and GPU throughput; privacy constraints limit cross-tenant pooling and complicate sharing.",
+        "likely_best_methodologies": [
+          "Dynamic programming / approximate DP",
+          "Inventory theory (perishable/aging inventory analogies)",
+          "Queueing theory (impact on service rates)",
+          "Robust optimization (protect against bursty memory pressure)"
+        ]
+      },
+      {
+        "title": "Inference capacity reservation products: committing GPU tokens/sec under correlated demand and SLA penalties",
+        "real_world_motivation": "Inference providers sell reserved throughput/latency guarantees while also serving on-demand traffic. Overcommitting causes SLA penalties; undercommitting wastes expensive GPUs. Demand is bursty and correlated across customers (e.g., product launches).",
+        "decision_variables": [
+          "How much capacity to reserve vs keep for spot/on-demand",
+          "Admission/upgrade rules when reserved customers exceed baseline",
+          "Geographic placement of reserved capacity",
+          "Penalty/credit parameters and overage pricing"
+        ],
+        "uncertainty_sources": [
+          "Correlated demand spikes and heavy-tailed bursts",
+          "Model mix changes affecting effective capacity (tokens/sec)",
+          "GPU downtime and supply delays",
+          "Customer behavior under guarantees (moral hazard: overuse)"
+        ],
+        "natural_orms_formulation": "Two-stage stochastic optimization: first-stage capacity commitments; second-stage dispatch and spillover with penalty costs. Alternatively, robust optimization with budgeted uncertainty on peak demand. Include queueing-based SLA approximations for latency constraints.",
+        "why_existing_formulations_insufficient": "Classic capacity reservation assumes homogeneous units and demand measured in requests. Here capacity is multi-dimensional (prefill, decode, memory) and depends on batching efficiency and model mix; SLA is about tail latency/TTFT, not just availability; customers can change prompt lengths to ‘consume’ more capacity under the same contract.",
+        "likely_best_methodologies": [
+          "Stochastic optimization (two-stage, chance constraints)",
+          "Robust optimization (peak protection)",
+          "Queueing theory (SLA approximations)",
+          "Game theory / contract theory (moral hazard)"
+        ]
+      },
+      {
+        "title": "RLHF labeling supply chain: dynamic allocation of human feedback across task types with quality control",
+        "real_world_motivation": "LLM providers continuously need human preference data (ranking, rewriting, safety). Labeling capacity is limited, quality varies by worker/vendor, and specs change frequently. Poor quality causes costly rework and model regressions.",
+        "decision_variables": [
+          "Staffing/outsourcing levels by task type and skill tier",
+          "Task routing to workers/vendors (assignment)",
+          "Audit rates and gold-task insertion frequency",
+          "Batch release cadence to training (when to stop collecting and train)"
+        ],
+        "uncertainty_sources": [
+          "Arrival of labeling demand driven by model iteration and incidents",
+          "Worker availability, learning curves, and fatigue",
+          "Label noise and adversarial/low-effort behavior",
+          "Downstream model improvement from each data batch (uncertain ROI)"
+        ],
+        "natural_orms_formulation": "Multi-class queueing + stochastic control for task assignment with endogenous quality; objective minimizes total cost = labeling + audit + delay + expected rework/regression penalties. Can be cast as a stochastic program with recourse (relabeling) and quality constraints.",
+        "why_existing_formulations_insufficient": "Traditional crowdsourcing models often treat label quality as static and independent. RLHF tasks have complex rubrics, multi-dimensional quality, and strong coupling to training outcomes; demand is nonstationary and driven by research/product cycles; ‘inventory’ value decays as models change.",
+        "likely_best_methodologies": [
+          "Queueing theory (multi-class service systems)",
+          "Stochastic optimization (with recourse for rework)",
+          "Online learning (worker quality estimation, adaptive audits)",
+          "Simulation optimization (end-to-end cycle time vs quality)"
+        ]
+      },
+      {
+        "title": "Fine-tuning job shop scheduling with base-model versioning and customer value-of-time",
+        "real_world_motivation": "AI SaaS and platforms run many small fine-tunes (LoRA/adapters) with heterogeneous datasets and deadlines. Customers value fast turnaround; base-model updates can invalidate or degrade fine-tunes, creating rework and compatibility constraints.",
+        "decision_variables": [
+          "Job scheduling and preemption/checkpoint policies",
+          "GPU partitioning across fine-tune vs inference",
+          "Prioritization weights based on customer value and churn risk",
+          "Refresh policy: when to retrain adapters after base-model updates"
+        ],
+        "uncertainty_sources": [
+          "Job durations (data size, convergence variability)",
+          "Arrival of urgent enterprise requests",
+          "Base-model release timing and performance drift",
+          "Customer willingness to wait vs cancel/churn"
+        ],
+        "natural_orms_formulation": "Stochastic scheduling on parallel machines with sequence-dependent setup (loading models), preemption costs, and deadlines; objective maximizes weighted on-time completion or profit. Incorporate versioning as precedence/compatibility constraints (time-expanded network).",
+        "why_existing_formulations_insufficient": "Classic job shop models don’t include model-version compatibility and the economic value of freshness. Fine-tunes are numerous, small, and sensitive to base-model changes; setup costs (loading weights, optimizer state) and checkpointing overhead are significant; value depends on customer retention, not just tardiness penalties.",
+        "likely_best_methodologies": [
+          "Scheduling / network optimization (time-expanded formulations)",
+          "Stochastic optimization (deadline risk)",
+          "Queueing theory (turnaround time approximations)",
+          "Simulation optimization (evaluate heuristics under realistic workloads)"
+        ]
+      },
+      {
+        "title": "Congestion-aware safety gating: allocate classifier compute and human review under latency budgets",
+        "real_world_motivation": "Safety filters (classifiers, policy checks, human review) sit in the inference critical path. During attack waves, deeper checks reduce risk but increase latency and cost. Providers need dynamic gating that maintains safety targets without collapsing availability.",
+        "decision_variables": [
+          "Which requests get which depth of automated checks",
+          "Escalation to human review vs block/allow decisions",
+          "Dynamic threshold setting for classifiers by traffic regime",
+          "Allocation of human reviewers across queues (abuse types, tiers)"
+        ],
+        "uncertainty_sources": [
+          "Attack intensity and evolving prompt patterns",
+          "Classifier error rates and drift",
+          "Human review times and accuracy",
+          "Business cost of false positives vs false negatives (context-dependent)"
+        ],
+        "natural_orms_formulation": "Constrained stochastic control / MDP on a queueing network: stages are safety checks with different service times and error profiles. Objective minimizes expected harm + SLA penalties + review cost subject to risk constraints (e.g., upper bound on unsafe pass-through).",
+        "why_existing_formulations_insufficient": "Classic inspection/quality-control assumes stable defect rates and clear ground truth. LLM safety is adversarial and nonstationary; ‘harm’ is hard to observe and delayed; checks consume scarce compute and add to tail latency; policies must adapt quickly while remaining auditable.",
+        "likely_best_methodologies": [
+          "Queueing theory (inspection networks)",
+          "Robust optimization (adversarial surges)",
+          "Dynamic programming / constrained MDPs",
+          "Online learning (drift detection, threshold adaptation)"
+        ]
+      },
+      {
+        "title": "Marketplace ranking and certification under stochastic quality and strategic providers (models/agents)",
+        "real_world_motivation": "Model/agent marketplaces must rank offerings and decide certification/benchmarking frequency. Quality is stochastic and prompt-dependent; providers may game metrics. The platform must allocate limited evaluation budget to maximize buyer satisfaction and long-run ecosystem health.",
+        "decision_variables": [
+          "Ranking policy (weights on price, latency, observed quality)",
+          "Evaluation/certification schedule and sampling design",
+          "Revenue share and payout timing rules",
+          "Fraud/gaming detection thresholds and penalties"
+        ],
+        "uncertainty_sources": [
+          "True quality distribution across tasks and drift over versions",
+          "Strategic behavior by sellers (overfitting to benchmarks)",
+          "Buyer heterogeneity and noisy ratings",
+          "Demand shocks and entry/exit of sellers"
+        ],
+        "natural_orms_formulation": "Mechanism design + online learning: a repeated game where platform chooses ranking and evaluation actions; sellers respond strategically. Can be modeled as a bandit with strategic arms and constraints on evaluation budget; objective maximizes long-run welfare/revenue with incentive constraints.",
+        "why_existing_formulations_insufficient": "Classic marketplaces assume verifiable goods or stable quality signals. Here outputs are probabilistic, evaluation is expensive, and quality depends on prompts/tools; rapid versioning creates nonstationarity; strategic overfitting to benchmarks is easier than in physical goods.",
+        "likely_best_methodologies": [
+          "Mechanism design / auction theory (incentives, payouts)",
+          "Game theory (strategic sellers)",
+          "Online learning / bandits (adaptive evaluation)",
+          "Robust optimization (gaming-resistant ranking)"
+        ]
+      }
+    ]
+  },
+  "crit": {
+    "critiques": [
+      {
+        "title": "SLA-aware token/sec rate limiting with streaming and long-context externalities",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "API providers demonstrably struggle with translating GPU bottlenecks into customer-facing limits; streaming + long-context requests create noisy-neighbor incidents and unpredictable throttling/429s. SLAs increasingly specify TTFT/TPOT and p95/p99 latency, making rate limiting an economic as well as operational control.",
+          "evidence_or_plausibility": "Common in production: token-per-minute limits, concurrency caps, and tiered rate limits; widespread customer complaints about unpredictable throttling and latency under load; internal SRE playbooks for load shedding during incidents."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Naturally a queueing control/admission control problem with multi-class traffic and controllable throttles; OR/MS can provide principled policies, approximations, and fairness guarantees beyond heuristic limits.",
+          "mapping_to_frameworks": "Multi-class queueing networks + admission control; constrained MDP; robust control for burst protection; fairness via α-fairness/proportional fairness constraints."
+        },
+        "novelty_check": {
+          "status": "partially studied w/ new twist",
+          "reasoning": "Rate limiting and admission control are classic, but LLM-specific service structure (prefill/decode, streaming), token-based resource consumption, and KV-cache/memory externalities create materially different state and performance metrics (TTFT/TPOT) than web services.",
+          "assumptions_when_uncertain": "Assumes providers care about token/sec fairness and TTFT/TPOT SLAs (true for many LLM APIs) and that prefill/decode decomposition is operationally measurable."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Define a concrete service model (two-stage with shared GPU + KV-cache constraint) and a specific fairness notion (e.g., per-tenant token-throughput with latency caps).",
+          "Specify implementable controls (token bucket parameters, concurrency caps, priority weights) and measurable KPIs (SLA credits, p99 TTFT).",
+          "Include endogenous retries explicitly (feedback loop) to distinguish from standard admission control."
+        ]
+      },
+      {
+        "title": "Multi-tenant batching window optimization under heterogeneous sequence lengths and SLAs",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "Batching is a core lever in LLM inference stacks (vLLM/TGI-like systems). Operators actively tune batching windows and segmentation to balance utilization vs tail latency, and multi-tenant coupling is a frequent source of SLA pain.",
+          "evidence_or_plausibility": "Industry practice includes dynamic batching, separate queues for long/short, and priority tiers; performance regressions from long-context traffic are widely reported; GPU utilization targets drive batching decisions."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "This is queueing with controllable batch service and scheduling; OR/MS can yield structural policies, approximations, and optimization of batching parameters under SLA constraints.",
+          "mapping_to_frameworks": "Batch-service queues; priority queues; stochastic optimization of control parameters; simulation optimization for realistic kernels; robust optimization for tail protection."
+        },
+        "novelty_check": {
+          "status": "partially studied w/ new twist",
+          "reasoning": "Batching control exists in compute/telecom, but LLM inference adds token-length heterogeneity, prefill/decode asymmetry, and memory/KV-cache constraints that change optimal batching and SLA metrics (TTFT/TPOT).",
+          "assumptions_when_uncertain": "Assumes batching decisions are not already solved by vendor stacks; in practice, many stacks use heuristics and leave room for OR-driven policies."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Anchor to a specific batching mechanism (time window vs token-budget) and a specific SLA (p95 TTFT for interactive, p95 completion for batch).",
+          "Model the coupling via shared memory/KV-cache explicitly (not just service time).",
+          "Propose a tractable approximation (fluid/heavy-traffic) plus a simulation-validated heuristic."
+        ]
+      },
+      {
+        "title": "Cost-reflective ‘compute token’ pricing with endogenous marginal cost from batching and caching",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "Misalignment between token billing and true cost is a real margin and fairness issue, especially with long context, caching, and different decoding strategies. Providers debate input vs output token pricing, long-context surcharges, and enterprise predictability.",
+          "evidence_or_plausibility": "Observed in practice: different prices for input vs output tokens; separate pricing for long-context models; provider guidance on prompt efficiency; internal cost attribution challenges due to batching/caching."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Pricing/packaging with strategic users and congestion externalities maps well to mechanism design and game-theoretic pricing with state-dependent costs; OR/MS can formalize incentive-compatible tariffs and robust margin protection.",
+          "mapping_to_frameworks": "Mechanism design/contract theory; bilevel optimization (tariff then user response); congestion games; robust optimization for worst-case batching/cost; stochastic optimization for demand uncertainty."
+        },
+        "novelty_check": {
+          "status": "partially studied w/ new twist",
+          "reasoning": "Pricing and congestion pricing are well-studied, but the LLM twist is endogenous marginal cost driven by batching/caching and user-controlled context/verbosity, plus multi-dimensional ‘service’ (quality/latency/cost) and bill-volatility constraints.",
+          "assumptions_when_uncertain": "Assumes user demand responds measurably to tariff shape and that provider can implement more complex metering (compute tokens) without prohibitive product friction."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Narrow to one implementable tariff class (e.g., two-part tariff with context-length tiers) and one gaming vector (prompt stuffing) to avoid being too broad.",
+          "Explicitly model cost as a function of congestion and batchability (e.g., cost per token decreases with batch size but increases with context length).",
+          "Include a ‘bill predictability’ constraint (variance/upper bound) to reflect enterprise reality."
+        ]
+      },
+      {
+        "title": "Portfolio model routing with delayed, noisy quality signals and escalation options",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "Model routing is widely deployed (cheap model first, escalate on uncertainty) to control costs while maintaining quality. Feedback is often delayed/noisy, making routing policy design a persistent operational challenge.",
+          "evidence_or_plausibility": "Common patterns: fallback to larger model on refusal/low confidence; tier-based routing; use of user feedback and downstream metrics; active research/engineering on routers and evals."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Strong fit for contextual bandits/MDPs with constraints and delayed rewards; OR/MS contributes regret bounds, constrained learning, and integration with capacity/queueing constraints.",
+          "mapping_to_frameworks": "Contextual bandits with delayed/censored feedback; constrained MDP/POMDP with escalation; queueing-aware bandits (coupled constraints)."
+        },
+        "novelty_check": {
+          "status": "partially studied w/ new twist",
+          "reasoning": "Bandits and routing are well-studied, and there is active ML literature on LLM routing. The OR/MS novelty is in integrating (i) delayed business-value signals, (ii) escalation as a sequential option, and (iii) capacity congestion externalities into a decision-theoretic framework with implementable guarantees.",
+          "assumptions_when_uncertain": "Assumes access to reliable proxy quality signals and that routing decisions materially affect congestion/cost (true at scale)."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Differentiate from existing ‘LLM router’ work by making congestion/capacity a hard constraint (queueing-coupled bandit) and by using business KPIs (retention, refunds) as delayed rewards.",
+          "Specify an evaluation protocol to handle selection bias in feedback (only some users rate).",
+          "Constrain action space to realistic portfolios (e.g., 3–5 models + escalation) and show implementable policy class."
+        ]
+      },
+      {
+        "title": "KV-cache lifecycle optimization: retain, evict, migrate under privacy and multi-tenant constraints",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "KV-cache memory is a dominant constraint in high-throughput serving; eviction and reuse policies affect both cost and latency. Multi-tenant isolation and session-based reuse make this a real operational problem, not a toy.",
+          "evidence_or_plausibility": "Serving stacks expose KV-cache management; practitioners discuss cache eviction, prefix caching, and memory pressure; long-context and multi-turn chat make reuse valuable; GPU memory scarcity is a known bottleneck."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Maps to dynamic resource allocation / knapsack-like control with stochastic future value; OR/MS can provide index policies, approximate DP, and robust policies under bursty demand.",
+          "mapping_to_frameworks": "Dynamic programming / approximate DP; inventory theory analogs (perishable/aging items); stochastic knapsack; queueing with state-dependent service rates."
+        },
+        "novelty_check": {
+          "status": "genuinely new",
+          "reasoning": "While caching is classic, KV-cache has unusual properties: size grows with conversation, value depends on future continuation and model/version, and it directly changes service rates and batching feasibility. The combination of memory-tier migration + SLA + privacy constraints appears underexplored in OR/MS literature.",
+          "assumptions_when_uncertain": "Assumes providers can reuse KV-cache within a tenant/session (common) and can measure continuation probabilities; cross-tenant reuse is typically disallowed, which should be built into the model."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Scope to within-tenant/session caching to avoid privacy ambiguity; model quotas explicitly.",
+          "Include a two-resource constraint (GPU memory + compute) to capture real tradeoffs.",
+          "Propose a simple, implementable index (value-per-MB adjusted by SLA risk) and validate via trace-driven simulation."
+        ]
+      },
+      {
+        "title": "Inference capacity reservation products: committing GPU tokens/sec under correlated demand and SLA penalties",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "Reserved capacity and enterprise SLAs are a major monetization path; providers face real risk of overcommitment given bursty demand and limited GPU supply. This is an economic operations problem with direct P&L impact.",
+          "evidence_or_plausibility": "Market offerings include reserved throughput, committed-use discounts, and priority tiers; GPU shortages and lead times are well-known; SLA credits are standard in enterprise contracts."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Classic capacity planning with uncertainty and penalties is OR/MS core; the LLM-specific part is defining capacity in tokens/sec with latency constraints and state-dependent efficiency. OR/MS can produce tractable commitment policies and robust guarantees.",
+          "mapping_to_frameworks": "Two-stage stochastic programming; chance constraints; robust optimization; queueing-based SLA approximations; contract theory for moral hazard."
+        },
+        "novelty_check": {
+          "status": "partially studied w/ new twist",
+          "reasoning": "Capacity reservation is well-studied (airlines, cloud, telecom). The new twist is multi-dimensional capacity (prefill/decode/memory), batching-dependent effective capacity, and SLAs defined on TTFT/TPOT tail latency rather than simple availability.",
+          "assumptions_when_uncertain": "Assumes providers can operationalize ‘tokens/sec’ commitments and measure compliance; some contracts may still be request-based, but trend is toward throughput/latency metrics."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Avoid generic cloud-reservation framing by explicitly modeling batching-dependent effective capacity and long-context shocks.",
+          "Include correlated burst models (common-cause spikes) and show why independent-demand assumptions fail.",
+          "Tie decisions to a specific product design (reserved TPS + priority + overage) and quantify SLA penalty structure."
+        ]
+      },
+      {
+        "title": "RLHF labeling supply chain: dynamic allocation of human feedback across task types with quality control",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "Human feedback pipelines are a real bottleneck and cost center; quality issues cause rework and can harm model behavior. Managing vendors, audits, and throughput is an operational necessity for frontier model developers and many applied AI firms.",
+          "evidence_or_plausibility": "Public reporting and industry practice: large labeling workforces, vendor management, gold tasks, audits, and fluctuating demand tied to releases/incidents."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Strong fit for queueing, assignment, and stochastic optimization with quality control; OR/MS can optimize audit sampling, routing, and staffing under service-level and quality constraints.",
+          "mapping_to_frameworks": "Multi-class queueing + routing; stochastic programming with recourse (relabeling); bandits for worker quality estimation; inventory-like value decay of data."
+        },
+        "novelty_check": {
+          "status": "partially studied w/ new twist",
+          "reasoning": "Crowdsourcing and inspection are studied, but RLHF introduces multi-dimensional rubrics, rapid spec drift, and tight coupling to downstream training outcomes (uncertain ROI). The ‘data value decay’ as models improve is a newer operational phenomenon.",
+          "assumptions_when_uncertain": "Assumes the research can treat downstream model improvement as a measurable (even if noisy) function of data batches; if not, focus on cycle time + label quality as proximate objectives."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Pick one concrete RLHF task family (e.g., safety preference ranking) and one quality metric (audit pass rate / disagreement) to avoid being too broad.",
+          "Model spec drift explicitly (rubric changes) as a regime-switching process affecting rework rates.",
+          "Separate decisions that are controllable by ops (routing/audits/staffing) from research choices (what data to collect)."
+        ]
+      },
+      {
+        "title": "Fine-tuning job shop scheduling with base-model versioning and customer value-of-time",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "Platforms offering fine-tuning face backlogs, GPU fragmentation, and customer deadlines. Base-model updates creating compatibility/refresh needs is a real operational issue as providers ship frequent model versions.",
+          "evidence_or_plausibility": "Common offerings: managed fine-tuning with turnaround SLAs; frequent base model releases; adapter incompatibilities/regressions reported anecdotally; queue delays are a known pain point."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Scheduling with deadlines, setup times, and preemption is classic OR/MS; adding versioning constraints is a natural extension. OR/MS can deliver dispatching rules and capacity partitioning policies with performance guarantees/benchmarks.",
+          "mapping_to_frameworks": "Stochastic scheduling on parallel machines; time-expanded network flow; robust scheduling; simulation optimization for heuristic evaluation."
+        },
+        "novelty_check": {
+          "status": "partially studied w/ new twist",
+          "reasoning": "Job shop scheduling is heavily studied, but the version-compatibility/refresh dimension tied to base-model release cadence and customer value-of-freshness is relatively new and specific to LLM fine-tuning operations.",
+          "assumptions_when_uncertain": "Assumes base-model updates materially affect fine-tune validity and that refresh jobs compete for the same GPU pool; true for many managed platforms but may vary by technique (LoRA vs full fine-tune)."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Explicitly model ‘refresh’ as stochastic arrivals triggered by base-model releases and quantify its economic impact (churn/quality regressions).",
+          "Include setup costs like model loading and data staging to distinguish from generic scheduling.",
+          "Define a realistic objective (weighted turnaround time with SLA penalties + churn proxy) and validate on trace-like workloads."
+        ]
+      },
+      {
+        "title": "Congestion-aware safety gating: allocate classifier compute and human review under latency budgets",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "Safety gating is operationally critical and resource-consuming; during abuse spikes, providers must trade off deeper checks vs latency/availability. This is a real, recurring incident-management and steady-state policy problem.",
+          "evidence_or_plausibility": "Industry practice includes layered safety filters, human review queues, and dynamic policy tightening during incidents; latency impact of additional checks is measurable; false positives/negatives have clear business costs."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Maps cleanly to inspection/queueing networks with controllable routing and thresholds; OR/MS can optimize allocation of scarce review capacity and design policies with explicit risk/latency tradeoffs.",
+          "mapping_to_frameworks": "Queueing networks with inspection stages; constrained MDP; robust optimization for adversarial surges; online learning for drift/threshold tuning."
+        },
+        "novelty_check": {
+          "status": "partially studied w/ new twist",
+          "reasoning": "Inspection and screening are classic, but LLM safety is adversarial, nonstationary, and tightly coupled to user experience via streaming latency. The combination of compute-based screening + human review under TTFT/TPOT constraints is relatively new.",
+          "assumptions_when_uncertain": "Assumes the firm can define an operational ‘risk’ proxy (classifier score, incident rate) and a cost for harm; if harm is too hard to quantify, focus on constraint-based risk limits."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Define a concrete risk constraint (e.g., upper bound on unsafe-pass probability estimated via audits) rather than vague ‘harm’.",
+          "Model the gating as a small number of discrete check levels to keep it implementable.",
+          "Incorporate adversarial surge modeling (robust/regime-switching arrivals) to separate from standard inspection problems."
+        ]
+      },
+      {
+        "title": "Marketplace ranking and certification under stochastic quality and strategic providers (models/agents)",
+        "real_world_validity": {
+          "verdict": "pass",
+          "reasoning": "Marketplaces for models/agents are emerging and face real issues: evaluation cost, quality drift, gaming, refunds, and ranking design. However, the maturity and data availability vary widely across firms.",
+          "evidence_or_plausibility": "Plausible given existing model hubs and agent directories; some platforms already run benchmarks and verification; gaming/overfitting to benchmarks is a known phenomenon in ML."
+        },
+        "orms_suitability": {
+          "verdict": "pass",
+          "reasoning": "Ranking/evaluation under budget with strategic sellers maps to mechanism design + bandits; OR/MS can contribute incentive-compatible certification and sampling policies.",
+          "mapping_to_frameworks": "Bandits with strategic arms; repeated games; mechanism design for payouts/certification; robust optimization for gaming-resistant scoring."
+        },
+        "novelty_check": {
+          "status": "genuinely new",
+          "reasoning": "Compared to classic app marketplaces, stochastic, prompt-dependent quality and rapid versioning make certification and ranking fundamentally different; strategic overfitting to benchmarks plus expensive evaluation creates a new operations/incentives blend that is not well-covered in OR/MS canon yet.",
+          "assumptions_when_uncertain": "Assumes a true transactional marketplace (not just an open-source directory) with platform-controlled ranking and the ability to run evaluations; novelty depends on marketplace scale and governance authority."
+        },
+        "overall_verdict": "keep",
+        "fixes_to_make_it_stronger": [
+          "Constrain to a specific marketplace design (e.g., API-based agent marketplace with revenue share) and a specific evaluation budget process.",
+          "Specify the strategic behavior model (benchmark overfitting, latency misreporting) and the platform levers (sampling, payouts, penalties).",
+          "Address observability: define what quality signals are available (refunds, retention, task success) and how to correct for selection bias."
+        ]
+      }
+    ]
+  },
+  "ref1": {
+    "round": 1,
+    "removed_titles": [],
+    "kept_and_improved": [
+      {
+        "title": "SLA-aware token/sec rate limiting with streaming and long-context externalities",
+        "what_changed": "Narrowed to a concrete control surface (token buckets + concurrency caps + priority weights) and concrete SLAs (TTFT/TPOT percentiles). Added explicit retry feedback loop and a two-stage service model (prefill/decode) with KV-cache pressure as state.",
+        "sharpened_formulation": "Given multi-tenant arrivals, choose per-tenant (i) token-bucket refill rate r_i(t) (tokens/sec), (ii) max concurrent streams c_i(t), and (iii) priority weight w_i(t) for scheduling, to maximize revenue minus SLA-credit costs subject to fairness constraints. State includes queue lengths by class, active decode streams, and KV-cache memory utilization. Actions update throttling and scheduling each control interval (e.g., every 1–5s).",
+        "strengthened_novelty_argument": "Classic admission control assumes jobs with fixed service times and request-based limits. Here, (1) streaming makes service continuous and preemptable, (2) prefill vs decode have different bottlenecks and SLA metrics (TTFT vs TPOT), (3) long-context requests create memory externalities that change others’ service rates, and (4) throttling changes retry arrivals endogenously (closed-loop congestion).",
+        "improved_realism_details": "Operational metrics: p95/p99 TTFT, p95 TPOT, 429 rate, dropped-stream rate, SLA credits per tenant, GPU utilization, KV-cache OOM events. Constraints: per-tier minimum throughput, hard caps on 429s for enterprise, fairness via α-fairness over delivered tokens/sec, and incident-mode policies (graceful degradation). OR/MS mapping: multi-class queueing network with state-dependent service rates + constrained MDP; robust layer for burst protection; simulation to calibrate heavy-traffic approximations."
+      },
+      {
+        "title": "Multi-tenant batching window optimization under heterogeneous sequence lengths and SLAs",
+        "what_changed": "Specified the batching mechanism (token-budgeted dynamic batching) and separated interactive vs batch workloads with different objectives. Added explicit constraints from GPU kernels (max sequences, max total tokens, memory headroom) and streaming TTFT.",
+        "sharpened_formulation": "At each dispatch epoch, choose batching window Δ(t), max batch token budget B_tok(t), and eligibility rules (e.g., separate pools by context-length bins and tier) to maximize tokens/sec subject to per-class latency constraints: p95 TTFT for interactive, p95 completion time for batch, and per-tenant SLA weights. Decision also includes whether to ‘cut’ long generations into smaller decode quanta to reduce head-of-line blocking.",
+        "strengthened_novelty_argument": "Batch-service queues are known, but LLM batching is constrained by (i) prefill/decode phase split, (ii) batch feasibility depends on KV-cache memory and sequence-length heterogeneity, (iii) objective is not mean delay but TTFT/TPOT tail metrics under streaming, and (iv) batch composition affects per-tenant fairness (noisy neighbor via long-context). These features are not captured in canonical batch-queue models.",
+        "improved_realism_details": "Constraints: max sequences per batch, max total prefill tokens, max KV-cache bytes, GPU memory fragmentation, and model-parallel topology constraints. Metrics: GPU tokens/sec, p95 TTFT, p99 end-to-end latency, batch formation delay, OOM rate, and SLA credit exposure. OR/MS mapping: controllable batch-service priority queue; heavy-traffic/fluid approximations to derive near-optimal Δ and segmentation; simulation optimization for kernel-accurate evaluation; robust constraints for worst-case long-context bursts."
+      },
+      {
+        "title": "Cost-reflective ‘compute token’ pricing with endogenous marginal cost from batching and caching",
+        "what_changed": "Reduced scope to an implementable tariff family (two-part tariff + context-length tiers + separate input/output rates) and made the cost model explicitly state-dependent via congestion and batchability. Added a bill-predictability constraint used in enterprise deals.",
+        "sharpened_formulation": "Design a tariff T consisting of (i) monthly commit F, (ii) per-input-token price p_in(k) and per-output-token price p_out(k) by context tier k (e.g., 0–8k, 8–32k, 32k+), and (iii) overage multipliers during peak windows. Objective: maximize expected profit subject to participation (IR), incentive constraints against prompt stuffing (bounded gain from verbosity), and a bill-volatility constraint (e.g., P[bill > (1+ε) forecast] ≤ δ for enterprise). Cost per request is modeled as c = c_prefill(L_in, congestion, cache_hit) + c_decode(L_out, congestion, spec_decode), where congestion depends on aggregate demand and batching efficiency.",
+        "strengthened_novelty_argument": "Classic RM/pricing assumes separable marginal costs and exogenous congestion. Here marginal cost is endogenous: batching makes cost per token decrease with co-arrivals, while long context increases memory pressure and can increase others’ costs. Users control L_in and often influence L_out (verbosity), creating a new incentive problem: tariff must align user prompt behavior with system-level efficiency while keeping bills predictable.",
+        "improved_realism_details": "Operational constraints: simple metering implementable in billing systems; backward compatibility with token accounting; guardrails like max context surcharges and verbosity caps. Metrics: gross margin by tier, cross-subsidy index (cost/revenue by segment), churn/upgrade rates, dispute rate (billing tickets). OR/MS mapping: contract design with state-dependent cost; bilevel model (tariff → user demand/behavior → dispatch cost); robust optimization to protect margin under worst-case batching/caching regimes."
+      },
+      {
+        "title": "Portfolio model routing with delayed, noisy quality signals and escalation options",
+        "what_changed": "Made congestion a hard constraint (capacity-coupled routing) and specified delayed business-value signals and selection bias handling. Restricted to a realistic action set (3–5 models + one escalation step).",
+        "sharpened_formulation": "For each request with context x, choose model a∈{small, medium, frontier, specialist} and optionally an escalation rule: if proxy quality score q̂(a,x,output) < τ then rerun on frontier. Objective: minimize expected cost while meeting constraints on (i) p95 latency, (ii) escalation rate cap (to control cost), and (iii) minimum quality measured by delayed signals (thumbs-down, edit distance, task success). Include a capacity constraint linking routing to queueing delay: expected TTFT must remain below SLA, approximated via queueing delay functions per model pool.",
+        "strengthened_novelty_argument": "Routing/bandits are studied, and ML has ‘LLM routers’, but the underexplored OR/MS twist is joint optimization with (1) delayed/censored rewards tied to business outcomes, (2) escalation as a sequential option with correlated outcomes, and (3) congestion externalities—routing changes queueing delays and thus future rewards and costs. This makes it a constrained, queueing-coupled bandit/MDP rather than independent-arm selection.",
+        "improved_realism_details": "Signals: logprobs/uncertainty, safety flags, tool-call success, user abandonment, support tickets. Constraints: per-tier model allowlists, safety policy constraints, and per-model capacity reservations. Evaluation: off-policy estimation with inverse propensity weighting to correct selection bias in feedback. OR/MS mapping: constrained contextual bandit with knapsack-like capacity constraints; approximate DP for escalation; simulation with trace-driven latency models."
+      },
+      {
+        "title": "KV-cache lifecycle optimization: retain, evict, migrate under privacy and multi-tenant constraints",
+        "what_changed": "Scoped to within-tenant/session reuse (privacy-safe) and added explicit two-resource constraints (GPU memory + compute) plus a practical index policy candidate. Clarified decision cadence and memory tiers.",
+        "sharpened_formulation": "For each active session j, decide at each turn whether to (i) retain KV-cache on GPU, (ii) demote to CPU/NVMe, or (iii) evict, subject to per-tenant cache quotas and total memory capacity. Objective: minimize expected future prefill compute + SLA penalties (TTFT) given continuation probability P(return within t) and expected context growth. State includes per-session cache size (grows with tokens), last-access time, tenant tier, and current GPU memory headroom; actions incur migration overhead and affect future service times.",
+        "strengthened_novelty_argument": "Caching is classic, but KV-cache differs materially: object size grows over time, value depends on uncertain continuation and future context length, and keeping it changes system throughput by enabling larger batches and reducing prefill. Additionally, model/version changes can invalidate caches, creating ‘perishability’ not present in web caching. These combined features appear largely absent from OR/MS caching literature.",
+        "improved_realism_details": "Constraints: strict tenant isolation, per-tenant quotas, GPU OOM avoidance, migration bandwidth limits, and maximum demotion latency. Metrics: cache hit rate (prefill saved), GPU memory utilization, OOM incidents, p95 TTFT improvement, and cost per conversation. OR/MS mapping: stochastic knapsack with aging/growing items + approximate DP; Whittle-style index heuristic; robust layer for bursty memory pressure; queueing coupling via state-dependent service rates."
+      },
+      {
+        "title": "Inference capacity reservation products: committing GPU tokens/sec under correlated demand and SLA penalties",
+        "what_changed": "Avoided generic cloud framing by defining ‘effective capacity’ as batching-dependent tokens/sec with separate prefill/decode constraints. Added correlated burst model and a concrete product structure (reserved TPS + priority + overage).",
+        "sharpened_formulation": "Decide reserved capacity allocations R_i (tokens/sec) for enterprise tenants and spot capacity S for on-demand, across regions. Second-stage dispatch chooses admission, routing to regions, and spillover to partner clouds. Constraints enforce SLA: P(TTFT_i > t_i) ≤ δ_i and minimum delivered throughput for reserved tenants. Effective capacity in each region is a function of workload mix and batching efficiency, modeled via a concave throughput curve g(load, mix, context). Objective maximizes expected profit = contract revenue + spot revenue − GPU cost − spillover cost − SLA penalties.",
+        "strengthened_novelty_argument": "Reservation is classic, but LLM inference capacity is multi-dimensional and endogenous: batching makes throughput a nonlinear function of load and mix; long-context shocks reduce capacity via memory pressure; SLAs are tail-latency/TTFT rather than availability. Also, customers can change prompt lengths under a fixed reservation, creating moral hazard absent in many reservation models.",
+        "improved_realism_details": "Operational details: regional GPU fleets with downtime, energy price variation, and partner-cloud overflow with higher latency/cost. Metrics: reserved utilization, SLA credit burn, spillover frequency, gross margin, and peak-to-average ratio. OR/MS mapping: two-stage stochastic program with chance constraints; robust optimization for common-cause spikes; queueing-based SLA approximations; contract-theoretic add-on to mitigate moral hazard (e.g., context-tiered reservations)."
+      },
+      {
+        "title": "RLHF labeling supply chain: dynamic allocation of human feedback across task types with quality control",
+        "what_changed": "Narrowed to a specific RLHF task family and made spec drift explicit as regime switching. Separated controllable ops decisions from research choices and defined measurable quality constraints.",
+        "sharpened_formulation": "For safety preference ranking tasks, decide (i) staffing/vendor capacity by skill tier, (ii) routing of tasks to workers, and (iii) audit sampling rate a(t) with gold tasks, to minimize total cost = labeling + audit + delay + rework, subject to constraints on audit pass rate and queue time (cycle time to deliver a batch to training). Spec drift is modeled as a regime-switching process that changes task times and error rates, triggering rework probabilities.",
+        "strengthened_novelty_argument": "Crowdsourcing/inspection is known, but RLHF ops face rapid rubric changes (spec drift), multi-dimensional quality, and high cost of bad data (model regressions). Demand is driven by model release cadence and incidents, creating nonstationary arrivals and tight coupling between ops throughput and product timelines—features not central in classic labeling models.",
+        "improved_realism_details": "Constraints/metrics: inter-rater agreement, audit pass rate, rework rate, time-to-batch (days), vendor SLA compliance, and cost per accepted label. Include worker learning/fatigue and vendor heterogeneity. OR/MS mapping: multi-class queueing with routing + stochastic programming with recourse (relabeling) + bandits for worker quality estimation; simulation to capture end-to-end iteration cycles."
+      },
+      {
+        "title": "Fine-tuning job shop scheduling with base-model versioning and customer value-of-time",
+        "what_changed": "Made ‘refresh’ jobs explicit and tied objective to economic metrics (SLA penalties + churn proxy). Added realistic setup costs (model loading, data staging) and a hybrid cluster constraint (shared with inference).",
+        "sharpened_formulation": "Schedule fine-tune jobs (new and refresh) on a GPU cluster with limited slots and model-loading/setup times. Decision variables: dispatching order, preemption/checkpoint policy, and capacity partition between inference and fine-tuning. Objective: minimize weighted sum of (i) SLA tardiness penalties for turnaround time, (ii) expected churn/expansion loss from delays (value-of-time weights), and (iii) refresh backlog risk after base-model releases. Constraints: max concurrent jobs per GPU type, data locality limits, and release windows for base-model updates that trigger refresh arrivals.",
+        "strengthened_novelty_argument": "Scheduling is classic, but LLM fine-tuning introduces version-compatibility constraints and stochastic refresh demand triggered by base-model releases. The economic value depends on freshness and customer retention, not just completion time. Setup costs (loading large weights, optimizer state) and frequent small jobs create a different regime than traditional HPC scheduling.",
+        "improved_realism_details": "Metrics: p90 turnaround time, backlog size, GPU fragmentation, preemption overhead, refresh completion lag after releases, and revenue-at-risk. Constraints: enterprise priority tiers, maximum preemption frequency, and evaluation gating (must run regression tests before delivery). OR/MS mapping: stochastic parallel-machine scheduling with setup/preemption; time-expanded network for release-triggered refresh waves; robust scheduling for bursty arrivals; simulation optimization for heuristic comparison."
+      },
+      {
+        "title": "Congestion-aware safety gating: allocate classifier compute and human review under latency budgets",
+        "what_changed": "Replaced vague ‘harm’ with an operational risk constraint estimated via audits. Reduced to discrete check levels and added adversarial surge modeling (robust/regime-switching arrivals).",
+        "sharpened_formulation": "Route each request through one of K safety pipelines (e.g., light classifier only; classifier+policy model; classifier+human review) by choosing gating thresholds and routing probabilities. Objective minimizes compute + human review cost + SLA credits subject to a constraint that estimated unsafe-pass rate (from audited samples) stays below a target and p95 TTFT stays below SLA. During surge regimes, policy can switch to a conservative mode with bounded false-positive rate.",
+        "strengthened_novelty_argument": "Inspection networks are known, but LLM safety is adversarial and nonstationary; the system must adapt thresholds quickly while maintaining auditable guarantees. Safety checks consume GPU/CPU in the critical path and directly affect TTFT/TPOT, creating a tight coupling between risk control and latency that is uncommon in classic quality inspection settings.",
+        "improved_realism_details": "Operational metrics: unsafe-pass estimate, appeal rate, human review backlog, p95 TTFT/TPOT, and incident rate. Constraints: limited reviewer headcount, maximum block rate for enterprise, and policy auditability (monotone thresholds, change-control). OR/MS mapping: queueing network with controllable routing; constrained MDP; robust optimization for worst-case attack surges; online learning for drift/threshold calibration under audit budgets."
+      },
+      {
+        "title": "Marketplace ranking and certification under stochastic quality and strategic providers (models/agents)",
+        "what_changed": "Constrained to an API-based agent marketplace with revenue share and platform-run evaluations. Specified strategic behaviors (benchmark overfitting, latency misreporting) and platform levers (sampling, payouts, penalties). Added selection-bias-aware quality measurement.",
+        "sharpened_formulation": "Given an evaluation budget per day, choose which agents to evaluate on which task distribution, how to update rankings, and how to set payout holds/penalties. Objective maximizes long-run marketplace GMV/retention subject to constraints on fraud/refund rate and minimum certified quality. Sellers choose effort and may overfit to known benchmarks; platform randomizes evaluation tasks and uses adaptive sampling to detect drift/gaming.",
+        "strengthened_novelty_argument": "Unlike classic app marketplaces, agent quality is stochastic, prompt-dependent, and rapidly drifting with version updates. Verification is expensive and can be gamed via benchmark overfitting; latency and cost claims can be misreported. The combination of (i) costly, adaptive certification, (ii) strategic sellers, and (iii) probabilistic quality signals is relatively new and not well-covered by standard marketplace OR models.",
+        "improved_realism_details": "Signals: refunds, repeat usage, task success rates, latency telemetry, and dispute outcomes. Constraints: evaluation compute budget, human QA budget, and payout timing (holdbacks to manage fraud). OR/MS mapping: strategic bandits (arms respond to incentives) + mechanism design for payouts/penalties; robust ranking to limit gaming; simulation to test ecosystem dynamics under entry/exit and drift."
+      }
+    ]
+  },
+  "ref2": {
+    "round": 2,
+    "removed_titles": [
+      "Cost-reflective ‘compute token’ pricing with endogenous marginal cost from batching and caching"
+    ],
+    "kept_and_improved": [
+      {
+        "title": "SLA-aware token/sec rate limiting with streaming and long-context externalities",
+        "what_changed": "Converted to an explicit constrained control problem with a concrete state/action space and measurable constraints; clarified the retry feedback loop as endogenous arrivals; tightened to a deployable policy class (token buckets + concurrency caps updated every control interval).",
+        "sharpened_formulation": "Time is slotted (e.g., 1s). For tenant i and class k∈{interactive,batch}, arrivals A_{i,k}(t) are exogenous plus retries R_{i,k}(t) that depend on recent throttling/latency. State s(t) = {Q_{i,k}(t) queue lengths, N_{i}(t) active streams, M(t) KV-cache bytes used, U(t) GPU utilization, incident_mode(t)}. Actions a(t) = {refill rates r_i(t), burst sizes b_i(t), max concurrency c_i(t), priority weights w_{i,k}(t)}. Dynamics: admitted work increases N_i; service rates μ depend on M(t) and batchability; throttling increases R via a response model. Objective: maximize Σ_t [revenue(tokens served) − SLA_credit_cost(TTFT/TPOT violations) − churn_proxy(throttle volatility)] subject to (i) P(TTFT_{i} > τ_i)≤δ_i, (ii) P(TPOT_{i} > ρ_i)≤δ'_i, (iii) fairness: α-fair utility over delivered tokens/sec across tenants, (iv) hard safety: M(t)≤M_max (avoid OOM).",
+        "strengthened_novelty_argument": "Defensible novelty vs classic admission control: (1) service is two-phase with different SLA metrics (TTFT vs TPOT) and different bottlenecks; (2) streaming makes jobs ‘occupy’ decode capacity continuously, so concurrency caps matter as much as admission; (3) KV-cache memory is a shared state that changes service rates (state-dependent μ), creating externalities not captured by request-based models; (4) retries create closed-loop dynamics (control affects arrivals), which is rarely modeled in standard rate limiting papers.\nAssumption if uncertain: provider can estimate a retry response model R(·) from client telemetry; if not, treat retries as adversarial bursts and use robust constraints.",
+        "improved_realism_details": "Constraints/metrics used by firms: p95/p99 TTFT, p95 TPOT, 429 rate, stream abort rate, SLA credits, GPU OOM incidents, per-tenant delivered tokens/sec. Policy class: piecewise-constant r_i(t),c_i(t) with change limits |r_i(t)-r_i(t-1)|≤Δr to avoid customer-visible oscillations. OR/MS mapping: queueing network with state-dependent service + constrained MDP; solve via (i) heavy-traffic approximations to derive delay constraints as functions of admitted load, (ii) robust MPC over short horizons, (iii) simulation to validate tail metrics."
+      },
+      {
+        "title": "Multi-tenant batching window optimization under heterogeneous sequence lengths and SLAs",
+        "what_changed": "Made the formulation explicitly a constrained stochastic optimization over batching parameters with feasibility constraints tied to GPU memory/KV-cache; tightened decision variables to what serving stacks actually expose; clarified uncertainty as joint distribution of (L_in,L_out) and arrival bursts.",
+        "sharpened_formulation": "At dispatch epochs, choose Δ(t) (max wait to form batch), token budget B(t) (max total prefill tokens), and segmentation rule g(·) mapping requests to one of J queues (e.g., by context bin and tier). For each queue j, form batch with up to S_max sequences subject to memory feasibility: Σ_{req∈batch} KV(req) ≤ M_headroom(t). Objective over horizon H: maximize expected throughput E[Σ tokens_generated] − λ·E[SLA_credits], where SLA_credits accrue when TTFT>τ (interactive) or completion time>κ (batch). Constraints: (i) p95 TTFT for interactive per tier, (ii) max batch formation delay ≤Δ(t), (iii) OOM probability ≤ε, (iv) fairness: no tier’s p95 TTFT degrades by >γ relative to dedicated serving baseline.",
+        "strengthened_novelty_argument": "More defensible: the key new element is batch feasibility and performance depend on sequence-length heterogeneity through KV-cache memory, not just service time. Classic batch-service queues don’t include a knapsack-like feasibility constraint per batch (memory) plus streaming TTFT/TPOT metrics. Also, segmentation is an economic control (premium isolation) rather than purely technical.\nAssumption if uncertain: serving stack can estimate KV(req) and memory headroom accurately enough to enforce feasibility; if not, incorporate chance constraints on OOM using empirical quantiles.",
+        "improved_realism_details": "Operational knobs: max_batch_tokens, max_batch_size, max_wait_ms, separate queues for long-context, and decode ‘quantum’ size for fairness. Data needed: per-request L_in, predicted L_out distribution, KV bytes per token, observed TTFT/TPOT. OR/MS mapping: batch-service queue with knapsack constraints; optimize Δ,B,g via simulation optimization (SAA + Bayesian optimization) with queueing-based surrogate constraints for p95 TTFT."
+      },
+      {
+        "title": "Portfolio model routing with delayed, noisy quality signals and escalation options",
+        "what_changed": "Tightened to a constrained contextual bandit with queueing-coupled resource constraints and a single escalation step; made delayed reward explicit and introduced an implementable off-policy evaluation plan; clarified what is optimized (cost per successful task) rather than vague ‘quality’.",
+        "sharpened_formulation": "For request t with context x_t, choose initial model a_t∈A and escalation decision e_t∈{0,1} based on a proxy score z_t computed from the initial output (e.g., self-eval, uncertainty, tool success). If e_t=1, rerun on frontier model. Immediate costs: compute cost C(a_t,x_t) + e_t·C(frontier,x_t). Latency depends on queueing delay D_m(load_m) for each model pool m. Delayed outcome y_t observed after Δ days (task success, refund, user edit, retention proxy). Optimize policy π(a,z|x) to minimize E[cost] subject to (i) P(latency>τ_tier)≤δ, (ii) E[e_t]≤E_max (escalation budget), (iii) E[y_t]≥Y_min (minimum success).",
+        "strengthened_novelty_argument": "Defensible novelty: existing ‘router’ work often ignores (a) delayed/censored business outcomes, (b) explicit escalation budgets, and (c) congestion coupling where routing changes queueing delays and thus feasibility of SLAs. This becomes a constrained bandit with knapsack-like budgets and endogenous constraints via D_m(load).\nAssumption if uncertain: delayed outcome y_t is measurable at scale (e.g., via user edits/refunds). If not, use audited evaluation sets as periodic ground truth and treat y_t as partially observed (POMDP).",
+        "improved_realism_details": "Constraints reflect real ops: per-tier allowlists, max frontier share, and per-model capacity reservations. OR/MS mapping: constrained contextual bandit with delayed feedback + queueing constraints; solve via primal-dual bandits (Lagrangian for escalation/latency budgets) and queueing-aware load penalties; validate with trace-driven simulator and off-policy evaluation (IPS/DR estimators)."
+      },
+      {
+        "title": "KV-cache lifecycle optimization: retain, evict, migrate under privacy and multi-tenant constraints",
+        "what_changed": "Made the optimization explicitly a stochastic knapsack/MDP with growing item sizes and migration costs; tightened decision variables to three actions and added per-tenant quota constraints; clarified perishability via model-version invalidation and TTL.",
+        "sharpened_formulation": "Each session j has state (s_j, age_j, tenant_j, tier_j, v_j) where s_j is KV size (bytes), age is time since last token, v_j is model version. Actions each control interval: keep-on-GPU, demote-to-CPU, evict. Constraints: Σ_{j on GPU} s_j ≤ M_GPU and for each tenant i, Σ_{j∈i on GPU} s_j ≤ q_i (quota). Transition: with probability p_j(age_j,tenant,tier) session returns; if returns and cache present, prefill cost saved; if model version changes (probability depending on deployment schedule), cache becomes invalid (forced evict). Objective: minimize expected (prefill_compute_cost + TTFT_penalty + migration_cost) over horizon with discounting.",
+        "strengthened_novelty_argument": "Defensible novelty: unlike web caching, (1) item size grows with conversation, (2) value is tied to saved prefill compute and TTFT (two objectives), (3) invalidation is driven by model-version rollouts (operationally frequent), and (4) quotas/isolation are first-class constraints. This combination is not standard in caching/index policy literature.\nAssumption if uncertain: continuation probability p_j can be estimated from session telemetry; if not, use robust bounds by tier and optimize worst-case within bounds.",
+        "improved_realism_details": "Implementation: compute an index I_j ≈ (expected saved prefill cost + SLA benefit)/bytes adjusted for invalidation risk and quota shadow price; evict lowest I_j when memory tight. OR/MS mapping: approximate DP / Whittle-style index under per-tenant constraints; robust optimization for p_j uncertainty; simulation to quantify TTFT improvements and OOM risk."
+      },
+      {
+        "title": "Inference capacity reservation products: committing GPU tokens/sec under correlated demand and SLA penalties",
+        "what_changed": "Tightened to a two-stage chance-constrained program with explicit decision variables (reserved TPS by tenant/region, spot pool size, overflow rules) and explicit uncertainty model (common-cause bursts + tenant idiosyncratic). Clarified what makes it non-generic: batching-dependent effective capacity and context-length moral hazard.",
+        "sharpened_formulation": "First stage: choose regional capacity split: reserve R_{i,r} (tokens/sec) for enterprise tenant i in region r, and spot capacity S_r. Second stage (per time block): given realized demand D_{i,r}(t) in tokens/sec and context mix, choose dispatch x_{i,r}(t) (served), overflow o_{i,r}(t) to partner cloud, and shedding h_{i,r}(t). Effective capacity constraint: Σ_i x_{i,r}(t) ≤ G_r(mix(t),load(t)) where G_r is an empirically fitted throughput curve capturing batching nonlinearity and memory pressure. Chance constraints: P(TTFT_{i}(t)≤τ_i)≥1−δ_i approximated via queueing-delay surrogates. Objective: maximize expected profit minus SLA penalties and overflow costs.",
+        "strengthened_novelty_argument": "Defensible novelty vs classic reservations: capacity is not linear in allocated units; G_r depends on load and mix because batching efficiency changes with demand and long-context traffic reduces feasible batch sizes via memory. Additionally, customers can shift demand by increasing context length under a fixed TPS contract (moral hazard), requiring contract/constraint design beyond standard reservation models.\nAssumption if uncertain: provider can fit stable G_r curves from telemetry; if not, use distributionally robust bounds on G_r and solve a DRO version.",
+        "improved_realism_details": "Operational constraints: regional latency bounds, GPU downtime, partner-cloud overflow latency, and priority preemption rules (reserved preempts spot). OR/MS mapping: two-stage stochastic program with chance constraints + robust optimization for common-cause spikes; incorporate a simple moral-hazard mitigation (context-tiered reservations or compute-normalized TPS) as a contract constraint."
+      },
+      {
+        "title": "RLHF labeling supply chain: dynamic allocation of human feedback across task types with quality control",
+        "what_changed": "Further narrowed to one pipeline (safety preference ranking) and made the control problem explicit: staffing + routing + audit sampling under regime-switching specs. Added explicit constraints (audit pass rate, cycle time) and clarified recourse (relabel).",
+        "sharpened_formulation": "Multi-class tasks k (e.g., jailbreak, self-harm, hate) arrive with rate λ_k(r_t) depending on regime r_t (normal vs incident vs rubric-update). Decision variables per day: allocate worker-hours H_{v,s} to vendor v and skill tier s; routing probabilities p_{k→(v,s)}; audit sampling a_{k,v,s}. Quality constraint: estimated defect rate (1−pass rate) ≤η_k using audited samples; recourse: failed items are relabeled (adds load). Objective: minimize expected total cost = labor + audit + delay cost (time-to-batch) + rework, subject to cycle time ≤T_max and budget ≤B.",
+        "strengthened_novelty_argument": "Defensible novelty: regime-switching spec drift (rubric updates/incidents) changes service times and defect rates, creating endogenous rework loops—more like a stochastic production system with changing quality standards than classic static crowdsourcing. Also, the ‘deadline’ is model training cadence (batch must be ready for next run), making delay costs operationally sharp.\nAssumption if uncertain: regimes can be proxied by observable events (policy updates, incident flags). If not, treat regime as hidden and use robust policies based on worst-case defect rates.",
+        "improved_realism_details": "Metrics: audit pass rate by category, inter-rater agreement, rework fraction, time-to-batch, vendor SLA penalties. OR/MS mapping: queueing with feedback (rework) + stochastic programming with recourse; bandits for adaptive audit allocation (identify low-quality vendor/worker strata) under budget."
+      },
+      {
+        "title": "Fine-tuning job shop scheduling with base-model versioning and customer value-of-time",
+        "what_changed": "Made the scheduling model explicit (parallel machines with setup, preemption, and release-triggered refresh waves). Tightened uncertainties (job size, release times) and constraints (shared inference capacity, regression-test gating).",
+        "sharpened_formulation": "Jobs j arrive with (release time r_j, due date d_j, class tier_j, expected GPU-hours p_j, setup time s_j depending on base model, and whether it is refresh). Base-model releases create a wave of refresh jobs with stochastic size. Decision variables: schedule start times and machine assignments on heterogeneous GPUs; preemption decisions with checkpoint cost κ_j; capacity partition u(t) between inference and fine-tuning (u(t) must keep inference utilization below a threshold). Objective: minimize Σ_j w_j·tardiness_j + Σ_j v_j·(completion_time_j) + penalty for refresh backlog after releases, where w_j reflects SLA credits and v_j reflects churn/value-of-time.",
+        "strengthened_novelty_argument": "Defensible novelty: the release-triggered refresh wave is a new arrival process tied to model versioning, and compatibility constraints mean some jobs must run on specific base-model versions (or require conversion). The economic objective includes customer retention/value-of-time, not just lateness. Frequent small jobs with large setup (loading weights) differs from classic HPC scheduling regimes.\nAssumption if uncertain: refresh demand is significant; if a platform rarely updates base models, novelty weakens—then focus on setup/preemption + many-small-jobs regime instead.",
+        "improved_realism_details": "Constraints: max concurrent fine-tunes per GPU type, data staging bandwidth, regression-test capacity (a downstream bottleneck), and enterprise priority. OR/MS mapping: stochastic parallel-machine scheduling with setup and preemption; robust scheduling for refresh waves; simulation optimization to compare dispatching heuristics (e.g., WSPT with setup-aware adjustments) under trace-like arrivals."
+      },
+      {
+        "title": "Congestion-aware safety gating: allocate classifier compute and human review under latency budgets",
+        "what_changed": "Made it a concrete queueing network with three stages and explicit decision variables (thresholds and routing probabilities). Tightened uncertainty to attack-rate regimes and classifier drift; clarified how risk is estimated via audits and enforced via chance constraints.",
+        "sharpened_formulation": "Requests arrive with type k and regime r_t. Stage 1: fast classifier (service μ1) outputs score s. Decision: threshold θ_k,r to route to Stage 2 (policy model, μ2) or allow; Stage 2 may route to Stage 3 (human review, μ3) with probability p_k,r(s). Unsafe-pass probability is estimated from audited samples of allowed traffic; constraint: P(unsafe_pass_rate_k ≤ η_k)≥1−δ. Latency constraint: p95 TTFT ≤ τ for each tier. Objective: minimize compute+human cost + SLA credits + appeal handling cost, with regime-switching policies allowed but with change-control constraint |θ(t)−θ(t−1)|≤Δθ (auditability).",
+        "strengthened_novelty_argument": "Defensible novelty: combines (i) adversarial, regime-switching arrivals, (ii) compute-based screening in the critical path affecting TTFT/TPOT, and (iii) risk constraints enforced via sampling/audits (partial observability). Classic inspection models rarely include adversarial drift plus strict latency SLAs and auditable threshold-change constraints.\nAssumption if uncertain: unsafe-pass can be estimated with sufficient audit volume; if audit volume is low, use distributionally robust bounds and conservative policies.",
+        "improved_realism_details": "Operational constraints: limited reviewer headcount, maximum block rate for enterprise, and backlog caps for human review. OR/MS mapping: queueing network control + constrained MDP; robust optimization for worst-case attack surges; online learning for drift calibration of θ under audit budgets."
+      },
+      {
+        "title": "Marketplace ranking and certification under stochastic quality and strategic providers (models/agents)",
+        "what_changed": "Tightened to a specific decision problem: allocate evaluation budget across agents and tasks, update ranking, and set payout holdbacks. Made strategic behavior explicit and limited to two main gaming channels. Added explicit constraints (refund rate, evaluation budget) and a clearer OR/MS formulation (strategic bandit + mechanism).",
+        "sharpened_formulation": "Each agent a has latent quality vector q_a over task distribution and may choose effort to improve q_a or to overfit to benchmark tasks. Platform each day chooses evaluation allocation e_{a,t} (number of evals on task family t), ranking score S_a (function of observed outcomes and latency telemetry), and payout holdback h_a (fraction delayed). Objective: maximize long-run GMV/retention minus refunds and eval cost, subject to (i) eval budget Σ_{a,t} e_{a,t} ≤ E, (ii) refund rate ≤R_max, (iii) minimum certified quality for top-K placements. Seller response: higher rank increases demand; holdbacks/penalties deter misreporting and low effort. Observations are noisy and prompt-dependent; platform randomizes prompts/tasks to reduce overfitting.",
+        "strengthened_novelty_argument": "Defensible novelty: unlike classic marketplaces, quality is stochastic and context-dependent, evaluation is expensive, and sellers can strategically overfit to known benchmarks or misreport latency/cost. The platform must jointly design (a) adaptive evaluation (bandit-like) and (b) incentive instruments (holdbacks/penalties) to maintain trust—this joint ops+incentives problem is not well-covered in standard OR marketplace models.\nAssumption if uncertain: marketplace has transactional control (ranking affects demand and platform can enforce holdbacks). If it is only a directory, the mechanism component weakens; then focus purely on evaluation allocation.",
+        "improved_realism_details": "Signals: refunds/chargebacks, repeat usage, task success, latency telemetry, dispute outcomes. OR/MS mapping: strategic bandits (adaptive sampling under manipulation) + mechanism design for payouts; robust scoring rules to limit gaming; simulation of ecosystem dynamics (entry/exit, version drift) to stress-test policies."
+      }
+    ]
+  },
+  "final": {
+    "final_topics": [
+      {
+        "title": "SLA-aware token/sec rate limiting with streaming, retries, and KV-cache externalities",
+        "real_world_context": "LLM API providers must throttle tenants to prevent p95/p99 latency blowups and GPU OOMs. Request-based limits fail because (i) streaming requests occupy decode capacity continuously, (ii) long-context prefill spikes memory and slows others, and (iii) throttling changes client retry behavior, creating closed-loop congestion. Enterprises increasingly negotiate SLAs on time-to-first-token (TTFT) and time-per-output-token (TPOT), with credits for violations.",
+        "best_orms_methodology": "Queueing control + constrained MDP (or robust MPC); heavy-traffic approximations for tail-latency constraints; robust optimization for burst/retry uncertainty.",
+        "mathematical_formulation_sketch": "Discrete time t. State s(t) = {Q_{i,k}(t) (queues by tenant i and class k), N_i(t) (active streams), M(t) (KV-cache bytes), U(t) (utilization)}. Action a(t) = {token-bucket refill r_i(t), burst b_i(t), concurrency cap c_i(t), priority weights w_{i,k}(t)}. Endogenous arrivals: A_{i,k}(t)=A^0_{i,k}(t)+R_{i,k}(t), with R depending on recent throttling/latency. Service rates μ depend on M(t) and batchability. Objective maximize long-run profit: E[∑_t (rev(tokens served) − SLAcredits(TTFT,TPOT) − penalty(throttle volatility))]. Constraints: P(TTFT_i>τ_i)≤δ_i, P(TPOT_i>ρ_i)≤δ'_i, fairness via α-fair utility over delivered tokens/sec, and hard memory safety M(t)≤M_max.",
+        "why_literature_not_fully_solves": "Classic admission/rate control assumes jobs with single service times and exogenous arrivals. LLM serving has two-phase service (prefill vs decode) with different SLAs (TTFT vs TPOT), streaming makes service continuous, KV-cache creates state-dependent service rates (memory externality), and retries make arrivals depend on the control policy (closed-loop).",
+        "potential_research_impact": "Deployable throttling policies that reduce SLA credits and incident frequency while improving utilization; principled fairness across tenants (reducing noisy-neighbor events); better translation of GPU constraints into customer-facing limits (tokens/sec + concurrency).",
+        "assumptions_if_uncertain": "Assumes retry response can be estimated from telemetry; if not, model retries as adversarial bursts and use robust constraints. Assumes TTFT/TPOT are tracked per tenant (common in production)."
+      },
+      {
+        "title": "Multi-tenant dynamic batching with knapsack-like memory feasibility and TTFT/TPOT SLAs",
+        "real_world_context": "Dynamic batching is essential for LLM inference efficiency, but batching couples tenants’ latency. Batch feasibility is constrained by GPU memory/KV-cache, and long-context requests can make batches infeasible or degrade tail latency. Providers need to choose batching windows, token budgets, and segmentation (e.g., premium isolation, long-context queues) to maximize tokens/sec without violating TTFT/TPOT SLAs.",
+        "best_orms_methodology": "Queueing theory (batch-service, priority) + simulation optimization (trace-driven); robust optimization for worst-case long-context bursts; approximate DP for segmentation policies.",
+        "mathematical_formulation_sketch": "At dispatch epochs choose Δ(t) (max wait), B(t) (max total prefill tokens), and segmentation g(·) mapping requests to J queues. For each queue j, form batch with ≤S_max sequences subject to memory feasibility: ∑_{req∈batch} KV(req) ≤ M_headroom(t). Objective over horizon H: maximize E[throughput] − λ·E[SLAcredits], where credits accrue if TTFT>τ (interactive) or completion time>κ (batch), and optionally if TPOT exceeds threshold. Constraints: OOM probability ≤ε; per-tier p95 TTFT ≤ τ_tier; fairness constraint such as p95 TTFT degradation vs dedicated baseline ≤γ for non-premium tiers.",
+        "why_literature_not_fully_solves": "Standard batch-service queue models typically constrain batch size by count, not by a knapsack-like memory constraint that depends on sequence lengths and KV-cache. LLM inference also has prefill/decode asymmetry and streaming metrics (TTFT/TPOT) that differ from classic mean-delay objectives. Segmentation is an economic control (tier isolation) intertwined with batching efficiency.",
+        "potential_research_impact": "Higher GPU utilization at the same tail-latency; fewer SLA breaches and OOM incidents; principled guidance for queue segmentation (long-context isolation, premium lanes) and batching parameters that are currently hand-tuned.",
+        "assumptions_if_uncertain": "Assumes serving stack can estimate KV(req) and memory headroom; if noisy, incorporate chance constraints using empirical quantiles. Assumes ability to implement segmentation and max-wait controls (common in modern inference servers)."
+      },
+      {
+        "title": "Queueing-coupled model routing with delayed business-value feedback and escalation budgets",
+        "real_world_context": "Providers run portfolios of models (small/cheap, medium, frontier, specialist). Routing each request to the right model is a major cost lever, but quality is only partially observable and often delayed (user edits, refunds, retention). Escalation (rerun on frontier if low confidence) improves quality but consumes extra capacity and can violate latency SLAs under congestion.",
+        "best_orms_methodology": "Constrained contextual bandits / online learning with delayed feedback; constrained MDP for escalation; queueing-aware control (capacity-coupled constraints); off-policy evaluation methods to handle selection bias.",
+        "mathematical_formulation_sketch": "For request t with features x_t choose initial model a_t∈A and escalation e_t∈{0,1} based on proxy z_t from the initial output. Immediate cost: C(a_t,x_t)+e_t·C(frontier,x_t). Latency includes queueing delay D_m(load_m) for each model pool m. Delayed outcome y_t observed after Δ days (task success/refund/edit/retention proxy). Optimize policy π to minimize E[cost] subject to: P(latency>τ_tier)≤δ, E[e_t]≤E_max (escalation budget), and E[y_t]≥Y_min (minimum success). Use Lagrangian/primal-dual bandits with queueing-based surrogates for latency constraints.",
+        "why_literature_not_fully_solves": "Existing routing/bandit work often assumes immediate rewards and ignores congestion coupling. Many ‘LLM router’ approaches optimize offline quality proxies without explicit escalation budgets or SLA constraints. Here, routing changes load, which changes delays and feasibility of SLAs; rewards are delayed/censored and tied to business outcomes, not just benchmark accuracy.",
+        "potential_research_impact": "Material cost reduction per successful task while maintaining enterprise SLAs; systematic escalation policies that avoid frontier overuse; improved robustness to feedback bias and nonstationary workloads.",
+        "assumptions_if_uncertain": "Assumes delayed outcome proxies (edits/refunds/retention) are available at scale; if not, replace with periodic audited eval sets and treat y_t as partially observed. Assumes per-model pool load-to-delay functions can be estimated from telemetry. "
+      },
+      {
+        "title": "KV-cache lifecycle optimization under per-tenant quotas, version invalidation, and migration costs",
+        "real_world_context": "KV-cache reuse can dramatically reduce prefill cost and TTFT for multi-turn chats, but GPU memory is scarce and shared. Providers must decide which session caches to keep on GPU, demote to CPU/NVMe, or evict—while enforcing tenant isolation/quotas and handling cache invalidation from model-version rollouts.",
+        "best_orms_methodology": "Stochastic dynamic programming / approximate DP; index policies (Whittle-style) under capacity and per-tenant constraints; robust optimization for uncertain session continuation; simulation for validation.",
+        "mathematical_formulation_sketch": "Each session j has state (s_j bytes, age_j, tenant i(j), tier, version v_j). Actions each interval: keep-on-GPU, demote, evict. Constraints: ∑_{j on GPU} s_j ≤ M_GPU and per-tenant ∑_{j∈tenant i on GPU} s_j ≤ q_i. Transition: session returns with probability p_j(age,tier); if cache present, prefill compute saved and TTFT reduced; version changes invalidate cache with probability depending on rollout schedule. Objective minimize expected discounted (prefill_compute + TTFT_penalty + migration_cost + OOM_penalty). Candidate policy: evict lowest index I_j ≈ (expected saved cost + SLA benefit) / bytes adjusted for invalidation risk and tenant quota shadow price.",
+        "why_literature_not_fully_solves": "Classic caching assumes fixed-size objects and value independent of system performance. KV-cache objects grow with conversation, directly affect service rates and batching feasibility, and become perishable via model-version invalidation. Per-tenant quotas/isolation are central constraints. This combination is not captured by standard LRU/LFU or canonical caching optimization models.",
+        "potential_research_impact": "Lower inference cost and improved TTFT without adding GPUs; fewer OOM incidents; principled cache quota policies for enterprise tiers; actionable index heuristics implementable in serving stacks.",
+        "assumptions_if_uncertain": "Assumes within-session reuse is allowed and measurable (typical) and that continuation probabilities can be estimated; if not, use robust bounds by tier/segment. Assumes model rollouts cause meaningful invalidation (true for frequent versioning)."
+      },
+      {
+        "title": "Chance-constrained GPU capacity reservation for LLM inference with batching-dependent effective capacity and context-length moral hazard",
+        "real_world_context": "Inference providers sell reserved throughput/latency guarantees (e.g., tokens/sec with priority) while also serving on-demand traffic. Overcommitment triggers SLA credits and reputational damage; undercommitment wastes expensive GPUs. Effective capacity is nonlinear because batching efficiency and memory pressure depend on workload mix and long-context traffic. Customers can also increase context length under a fixed reservation, consuming more real capacity (moral hazard).",
+        "best_orms_methodology": "Two-stage stochastic optimization with chance constraints; distributionally robust optimization for common-cause spikes; queueing approximations for TTFT constraints; contract theory add-on for moral hazard mitigation.",
+        "mathematical_formulation_sketch": "First stage: choose reserved allocations R_{i,r} (tokens/sec) by tenant i and region r, and spot pool S_r. Second stage per time block t: dispatch x_{i,r}(t), overflow o_{i,r}(t) to partner cloud, and shedding h_{i,r}(t). Capacity constraint uses empirical throughput curve: ∑_i x_{i,r}(t) ≤ G_r(mix(t),load(t)) capturing batching nonlinearity and memory pressure. Chance constraints: P(TTFT_i(t)≤τ_i)≥1−δ_i using queueing-delay surrogates. Objective maximize expected profit: contract+spot revenue − GPU cost − overflow cost − SLA penalties. Moral hazard modeled by allowing tenants to choose context tier; mitigate via context-tiered reservations or compute-normalized TPS constraints.",
+        "why_literature_not_fully_solves": "Classic reservation/capacity planning typically assumes linear, additive capacity and demand in requests. LLM inference capacity depends on batching and context-length-driven memory constraints, making it state- and mix-dependent. SLAs are tail-latency/TTFT rather than availability. The ability of customers to change prompt/context length under a fixed TPS commitment introduces a new incentive problem.",
+        "potential_research_impact": "Better reserved-vs-spot capacity splits with fewer SLA credit events; reduced overprovisioning; contract designs that align customer behavior with true capacity consumption; improved regional placement and overflow policies.",
+        "assumptions_if_uncertain": "Assumes provider can fit stable throughput curves G_r from telemetry; if not, use distributionally robust bounds on G_r. Assumes reservations are specified in throughput/latency terms (increasingly common for enterprise)."
+      },
+      {
+        "title": "RLHF safety-preference labeling as a regime-switching queue with rework loops and adaptive audits",
+        "real_world_context": "Frontier and applied LLM teams continuously acquire human preference data (especially safety/jailbreak-related). Demand spikes during incidents and rubric updates; label quality varies by vendor/worker; failed audits create rework loops that amplify backlog. Teams must hit training cadence deadlines (time-to-batch) while maintaining minimum audit pass rates.",
+        "best_orms_methodology": "Queueing networks with feedback (rework) + stochastic programming with recourse; online learning/bandits for adaptive audit allocation and worker/vendor quality estimation; simulation optimization for end-to-end cycle time.",
+        "mathematical_formulation_sketch": "Task categories k arrive with rate λ_k(r_t) depending on regime r_t∈{normal, incident, rubric-update}. Daily decisions: allocate worker-hours H_{v,s} to vendor v and skill tier s; routing probabilities p_{k→(v,s)}; audit sampling a_{k,v,s}. Audits estimate defect rates; failed items are relabeled (feedback loop increasing effective arrivals). Objective minimize expected total cost: labor + audit + delay cost (time-to-batch) + rework, subject to constraints: estimated defect rate ≤η_k and cycle time ≤T_max under budget B. Regime switching changes service times and defect rates; policies may be regime-dependent with change-control constraints.",
+        "why_literature_not_fully_solves": "Crowdsourcing/inspection models often assume stationary tasks and static quality. RLHF ops face regime-switching specs (rubric drift), incident-driven demand spikes, and costly rework loops that interact with training deadlines. The operational objective is not just label accuracy but delivering a batch on time with controlled defect rates under changing standards.",
+        "potential_research_impact": "Reduced labeling spend and rework; faster iteration cycles for safety improvements; principled audit policies that concentrate effort where quality risk is highest; improved vendor management and SLA design for labeling suppliers.",
+        "assumptions_if_uncertain": "Assumes regimes can be proxied by observable events (policy updates/incidents); if not, treat regime as hidden and use robust policies. Assumes audit pass rates correlate with downstream training stability; if hard to measure, keep constraints purely on audited defect rates and cycle time."
+      },
+      {
+        "title": "Fine-tuning operations scheduling with release-triggered refresh waves, setup costs, and shared inference capacity",
+        "real_world_context": "Managed fine-tuning (LoRA/adapters or small full fine-tunes) creates many small, deadline-sensitive jobs. Base-model releases trigger refresh waves (retrain/validate adapters) and compatibility checks. Fine-tuning shares GPUs with inference, so scheduling must respect inference headroom. Setup costs (loading large weights, data staging) and checkpoint/preemption overhead are significant.",
+        "best_orms_methodology": "Stochastic scheduling on heterogeneous parallel machines with setup and preemption; robust scheduling for refresh waves; network/time-expanded formulations for release events; simulation optimization for heuristic evaluation.",
+        "mathematical_formulation_sketch": "Jobs j have release r_j, due d_j, expected processing p_j (GPU-hours), setup s_j (depends on base model), class tier_j, and preemption cost κ_j. Base-model releases generate a stochastic batch of refresh jobs. Decision variables: machine assignment and start times; preemption/checkpoint decisions; capacity partition u(t) between inference and fine-tuning with constraint that inference utilization/latency stays within SLA. Objective minimize ∑_j w_j·tardiness_j + ∑_j v_j·completion_time_j + penalty(refresh backlog after releases) + setup/preemption overhead.",
+        "why_literature_not_fully_solves": "Scheduling is well-studied, but LLM fine-tuning adds (i) release-triggered refresh waves tied to model versioning, (ii) compatibility constraints and downstream regression-test gating, (iii) many small jobs with large setup (loading weights) rather than long HPC jobs, and (iv) explicit coupling to inference headroom constraints and customer value-of-time/churn risk.",
+        "potential_research_impact": "Shorter fine-tune turnaround SLAs with the same GPU fleet; better handling of refresh waves after base-model updates; reduced GPU fragmentation and setup overhead; improved revenue retention via value-aware prioritization.",
+        "assumptions_if_uncertain": "Assumes refresh demand after base-model releases is operationally significant; if not, the novelty rests on the many-small-jobs + large-setup + shared-inference coupling, which still differs from classic HPC scheduling."
+      },
+      {
+        "title": "Congestion-aware safety gating: threshold/routing control in a multi-stage inspection queue under adversarial surges",
+        "real_world_context": "LLM providers run layered safety pipelines (fast classifiers, heavier policy models, human review). During attack waves, deeper checks reduce unsafe pass-through but increase TTFT and create human-review backlogs. Providers need auditable, dynamic gating policies that meet latency SLAs while keeping unsafe-pass rates below targets estimated via audits.",
+        "best_orms_methodology": "Queueing networks with controllable routing + constrained MDP; robust optimization for adversarial/regime-switching arrivals; online learning for drift calibration under audit budgets.",
+        "mathematical_formulation_sketch": "Three-stage network: Stage 1 classifier (μ1) outputs score s; decision threshold θ_{k,r} routes to allow vs Stage 2 (μ2). Stage 2 may route to Stage 3 human review (μ3) with probability p_{k,r}(s). Regime r_t affects arrival rates and score distributions. Constraints: chance constraint on unsafe-pass rate per category k estimated from audited samples: P(unsafe_pass_k ≤ η_k)≥1−δ; latency constraint p95 TTFT ≤ τ_tier; backlog cap for human review. Objective minimize compute+human cost + SLA credits + appeal handling cost, with change-control |θ(t)−θ(t−1)|≤Δθ for auditability.",
+        "why_literature_not_fully_solves": "Classic inspection models rarely combine adversarial, nonstationary defect processes with strict latency SLAs and auditable threshold-change constraints. Here, screening consumes compute in the critical path (affecting TTFT/TPOT), ground truth is partially observed via audits, and arrivals can surge strategically, requiring robust/regime-aware control.",
+        "potential_research_impact": "Lower unsafe-pass rates at fixed latency budgets; reduced human-review overload during attacks; transparent policies suitable for compliance; quantifiable tradeoffs between safety depth and availability.",
+        "assumptions_if_uncertain": "Assumes sufficient audit sampling to estimate unsafe-pass with confidence; if not, use distributionally robust bounds and conservative gating. Assumes ability to implement discrete safety levels and routing (standard in production pipelines)."
+      },
+      {
+        "title": "Agent/model marketplace certification and ranking with strategic sellers and expensive, gameable evaluation",
+        "real_world_context": "API-based agent/model marketplaces must rank offerings and certify quality. Quality is stochastic and prompt-dependent; versions change frequently; sellers may overfit to known benchmarks or misreport latency/cost. The platform has limited evaluation budget and must manage refunds/disputes while maintaining ecosystem health.",
+        "best_orms_methodology": "Strategic bandits (adaptive evaluation under manipulation) + mechanism design (payout holdbacks/penalties) + robust optimization (gaming-resistant scoring); simulation for ecosystem dynamics (entry/exit, drift).",
+        "mathematical_formulation_sketch": "Each agent a has latent quality q_a over a task distribution and chooses effort/strategy (improve true quality vs benchmark overfitting; latency misreporting). Each day platform chooses evaluation allocation e_{a,t} (tests on task family t), ranking score S_a (from noisy outcomes + telemetry), and payout holdback h_a. Objective maximize long-run GMV/retention − refunds − eval cost subject to: ∑_{a,t} e_{a,t}≤E (budget), refund rate ≤R_max, and minimum certified quality for top-K placements. Platform randomizes tasks/prompts to reduce overfitting; penalties/holdbacks deter misreporting.",
+        "why_literature_not_fully_solves": "Standard marketplace models assume verifiable goods or stable quality signals. Here, quality is probabilistic and context-dependent, evaluation is costly, and sellers can strategically adapt (benchmark gaming) with rapid version drift. The joint problem of (i) adaptive certification sampling and (ii) incentive instruments (holdbacks/penalties) tailored to stochastic outputs is not well covered by classic OR marketplace frameworks.",
+        "potential_research_impact": "More trustworthy marketplaces with lower refund/dispute rates; efficient allocation of evaluation budget; incentive-compatible certification that discourages gaming; improved buyer retention and healthier seller ecosystem.",
+        "assumptions_if_uncertain": "Assumes a transactional marketplace where ranking materially affects demand and platform can enforce holdbacks/penalties; if it’s only a directory, focus on evaluation allocation and robust ranking without the mechanism component."
+      }
+    ]
+  }
+}
